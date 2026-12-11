@@ -49,7 +49,7 @@ class CompressionIntegrationTests(unittest.TestCase):
         self.assertGreater(self.source.stat().st_size, cap)
         progress = []
         result = encode(self.source, self.output, cap, progress=progress.append)
-        self.assertEqual(Path(result.path), self.output)
+        self.assertTrue(Path(result.path).samefile(self.output))
         self.assertEqual(result.size_bytes, self.output.stat().st_size)
         self.assertGreater(result.size_bytes, 0)
         self.assertLessEqual(result.size_bytes, cap)
