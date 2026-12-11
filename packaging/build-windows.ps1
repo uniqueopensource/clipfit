@@ -1,0 +1,79 @@
+[CmdletBinding()]
+param(
+    [string]$IdentityName = 'uniqueoss.ClipFitFree',
+    [string]$Publisher = 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388',
+    [string]$PublisherDisplayName = 'uniqueoss',
+    [string]$Version = '1.0.0.0'
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+Set-Location (Split-Path -Parent $PSScriptRoot)
+if ($Version -notmatch '^[1-9]\d*\.\d+\.\d+\.0$' -or [version]$Version -gt [version]'65535.65535.65535.0' -or
+    (($Version.Split('.') | Where-Object { [int64]$_ -gt 65535 }).Count -gt 0)) {
+    throw 'Use a Store package version such as 1.0.0.0 with each field at most 65535.'
+}
+$buildForStore = ($IdentityName -ne '' -or $Publisher -ne '' -or $PublisherDisplayName -ne '')
+if ($buildForStore -and (!$IdentityName -or !$Publisher -or !$PublisherDisplayName)) {
+    throw 'Store packages need identity name, publisher, and publisher display name from Product Identity.'
+}
+if (!(Test-Path build/windows-tools/sources/FFmpeg.tar.gz)) { throw 'Build the bundled encoder first.' }
+$env:PATH = (Resolve-Path 'build/windows-tools/bin').Path + ';' + $env:PATH
+python -m pip install -r packaging/requirements-windows.txt
+python -m unittest discover -s tests -v
+python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all tkinterdnd2 --icon packaging/assets/icon.ico --name ClipFit launcher.py
+$app = 'dist/ClipFit'
+Copy-Item 'build/windows-tools/*' $app -Recurse -Force
+New-Item -Type Directory -Path "$app/assets" -Force | Out-Null
+Copy-Item 'packaging/assets/*.png','packaging/assets/icon.ico' "$app/assets"
+$pythonRoot = python -c 'import sys; print(sys.base_prefix)'
+Copy-Item "$pythonRoot/LICENSE.txt" "$app/licenses/Python.txt"
+foreach ($name in @('tcl8.6','tk8.6')) {
+    $license = "$pythonRoot/tcl/$name/license.terms"
+    if (Test-Path $license) { Copy-Item $license "$app/licenses/$name.txt" }
+}
+python packaging/copy-python-notices.py "$app/licenses"
+$ffmpeg = "$app/bin/ffmpeg.exe"
+$ffprobe = "$app/bin/ffprobe.exe"
+& $ffmpeg -version
+& $ffprobe -version
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
+New-Item -Type Directory -Path $testRoot | Out-Null
+try {
+    $src = Join-Path $testRoot 'Sample clip.mp4'
+    $dst = Join-Path $testRoot 'output.mp4'
+    & $ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=25 -f lavfi -i sine=frequency=660 -t 4 -c:v libx264 -preset ultrafast -crf 12 -c:a aac $src
+    if ((Get-Item $src).Length -le 150000) { throw 'Test fixture must require compression.' }
+    $test = Start-Process -FilePath "$app/ClipFit.exe" -ArgumentList @('--self-test',"`"$src`"","`"$dst`"",'150000') -PassThru
+    if (-not $test.WaitForExit(120000)) { Stop-Process -Id $test.Id -Force; throw 'Frozen engine test timed out.' }
+    if ($test.ExitCode -ne 0 -or !(Test-Path $dst) -or (Get-Item $dst).Length -gt 150000) { throw 'Frozen engine export failed.' }
+    & $ffmpeg -v error -xerror -i $dst -f null -
+    $gui = Start-Process "$app/ClipFit.exe" -ArgumentList "`"$src`"" -PassThru
+    try {
+        $until = (Get-Date).AddSeconds(45)
+        do { Start-Sleep -Milliseconds 300; $gui.Refresh() }
+        until ($gui.HasExited -or $gui.MainWindowHandle -ne 0 -or (Get-Date) -gt $until)
+        if ($gui.HasExited -or $gui.MainWindowHandle -eq 0) { throw 'ClipFit did not open a desktop window.' }
+        New-Item -Type Directory -Path artifacts -Force | Out-Null
+        python packaging/capture-window.py ($gui.MainWindowHandle.ToInt64()) artifacts/ClipFit-Free-Windows.png
+    } finally { if (!$gui.HasExited) { Stop-Process -Id $gui.Id -Force } }
+} finally { Remove-Item -LiteralPath $testRoot -Recurse -Force }
+New-Item -Type Directory -Path artifacts -Force | Out-Null
+# ZIP contains the same tested app, bundled sources and license files.
+tar.exe -a -cf "artifacts/ClipFit-Free-$Version-win-x64.zip" -C dist ClipFit
+[xml]$manifest = Get-Content -Raw 'packaging/AppxManifest.xml'
+$manifest.Package.Identity.Version = $Version
+if ($buildForStore) {
+    $manifest.Package.Identity.Name = $IdentityName
+    $manifest.Package.Identity.Publisher = $Publisher
+    $manifest.Package.Properties.PublisherDisplayName = $PublisherDisplayName
+}
+$manifest.Save((Join-Path (Resolve-Path $app) 'AppxManifest.xml'))
+$makeappx = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/makeappx.exe" |
+    Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+if (!$makeappx) { throw 'Install the Windows 10 or 11 SDK with MakeAppx.' }
+$purpose = if ($buildForStore) { 'store' } else { 'dev-unsigned' }
+& $makeappx.FullName pack /d $app /p "artifacts/ClipFit-Free-$Version-x64-$purpose.msix" /o
+foreach ($package in Get-ChildItem artifacts -File | Where-Object { $_.Extension -in '.zip','.msix' }) {
+    $digest = (Get-FileHash -Algorithm SHA256 $package.FullName).Hash.ToLowerInvariant()
+    "$digest  $($package.Name)" | Set-Content -Encoding ascii "$($package.FullName).sha256"
+}
