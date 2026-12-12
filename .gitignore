@@ -9,3 +9,5 @@ artifacts/
 vendor/
 *.pfx
 *.pem
+
+upload/

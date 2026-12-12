@@ -1,7 +1,11 @@
 # ClipFit Free privacy policy
 
-ClipFit Free processes videos on your Windows PC. When you choose a video, the app reads its file path, media details, picture and audio to display clip information and create your export. The media tools used by the app run locally. ClipFit Free sends no video, audio, file names, identifiers, or usage statistics to UniqueOSS or third parties.
+ClipFit Free processes media on your Windows PC. It reads the files you select, including videos, photos, music, logos, captions and project files. It uses local file paths, media details and your edits to create previews, projects and exports. ClipFit Free does not upload your media or collect usage analytics.
 
-Temporary encoding data is written locally while a job runs. The finished MP4 is stored in the folder you choose. You control access through your Windows account and folder permissions. You can open, share or delete your files in File Explorer. If you choose a folder synced by another service, that service handles syncing under its own settings.
+The app uses your default microphone only when you start a voice recording. Optional transcription uses a Windows desktop speech recognizer on the original audio of your selected clips. The Camera button opens Windows Camera. Camera and your default media player follow their own privacy settings.
 
-Microsoft handles Store downloads, delivery and Store diagnostics under its own privacy practices. For questions about ClipFit Free, use the support contact in its Microsoft Store listing.
+ClipFit Free uses local temporary files for playback, recording, transcription and export. It attempts to remove temporary work when processing finishes or the app closes. Saved projects can include local paths, caption text and a companion folder with media such as recordings. Keep these private when sharing a finished video.
+
+You choose where to save files and can delete them in File Explorer. Services that sync folders and Microsoft Store downloads or diagnostics have their own privacy practices.
+
+For privacy questions, email contact@uniqueoss.com.

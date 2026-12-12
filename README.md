@@ -1,37 +1,59 @@
-# ClipFit Free
+# ClipFit Free 1.1.0
 
-ClipFit Free is a Windows desktop app for trimming a local video and exporting an MP4 under a maximum file size. A 10 MB limit means 10,000,000 bytes. Choose a video, set the limit, optionally adjust the start and end, then pick where to save the export.
+ClipFit Free is a local video editor and MP4 compressor for Windows x64. Combine clips, mix music and choose a maximum export size. ClipFit checks the finished file against that limit before saving it. A 10 MB limit means 10,000,000 bytes.
 
-Processing runs on the computer. ClipFit checks the actual export size before it publishes the output. If an export cannot fit, it asks for a shorter clip or a larger limit. Cancelling removes temporary work and keeps a pre-existing export intact. Compatible untrimmed H.264 MP4s that already fit can be copied without re-encoding.
+![ClipFit Free with media on the left, a video preview, clip controls and the timeline](screenshots/ClipFit-Free.png)
 
-![ClipFit Free showing a trimmed clip and 10 MB limit](screenshots/ClipFit-Free.png)
+## Start editing
 
-## Use ClipFit Free on Windows
+On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) page, choose the Windows x64 portable ZIP for your version. Extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX is for Microsoft Partner Center. Microsoft Store certification has not been confirmed.
 
-Download the Windows x64 portable ZIP from the private release. Extract the entire folder, then open ClipFit.exe. The Store MSIX is for Partner Center.
+1. Choose **+ Add videos** or drop videos and photos into the editor. To add a clip between two scenes, move the playhead and choose **Insert here**.
+2. Drag a clip's edges to trim it. Drag the middle to rearrange clips. Select **Split** to cut at the playhead or **Undo** to reverse your last edit.
+3. Choose a shape in the top bar. **Fit** keeps the whole picture with padding. **Crop to fill** trims the edges to fill the frame.
+4. Choose a maximum size in MB and select **Preview 5s** to check a short sample in your video player. If you need more detail, shorten the edit or increase the size.
+5. Select **Export MP4** and choose a new filename. Check the size shown after export, then select **Open video**.
 
-1. Drop one local video into the window or click **Browse**.
-2. Drag the purple handles to choose the part to keep. Click the ruler to see a frame or type exact start and end times. **Reset trim** restores the full video.
-3. Choose **10 MB**, **25 MB**, **50 MB** or enter your own limit. **Preview quality** plays up to five seconds in the default video player.
-4. Click **Export MP4** and choose a new filename. Wait for the checked size, then select **Open video**.
+## Add layers and sound
 
-Use Ctrl+O to browse, Ctrl+Enter to export and Esc to cancel. With the timeline focused, use the arrow keys to move 0.1 seconds, Shift+arrow to move one second, Home or End to jump, and I or O to set the start or end.
+- Choose **+ Video track** to place another clip over the main video. Adjust the layer's position, size and opacity for picture-in-picture. The main sequence sets the project duration. Anything past its end is cut off.
+- Choose **+ Music track** for each song. Drag the middle to reposition it and the edges to trim. Set the volumes separately to keep voices audible. **Audio** also lets you mute the original sound, detach it as a WAV or record a voice-over with the default microphone.
+- **Text**, **Stickers** and **Watermark** add titles, symbols or your own logo. Select a layer to change its timing and appearance.
+- **Captions** accepts SRT and VTT files. **Transcribe on this PC** uses the original main clips and an installed Windows desktop speech recognizer. Check the words and timing. You can save subtitles as SRT or a transcript as text.
+- **Effects** provides filter previews and an intensity control. **Adjust** changes rotation, flip, zoom, brightness and contrast. **Transition** sets how the selected clip enters.
 
-## Run the source on Windows
+![Vertical video preview with Crop to fill selected and a grid of effect thumbnails](screenshots/Social-Effects.png)
 
-1. Install Python 3.12 for Windows with Tcl/Tk and the Python launcher.
-2. Install FFmpeg with FFprobe and H.264 encoding support. Either add the tools to PATH or place ffmpeg.exe and ffprobe.exe in a bin folder beside launcher.py.
-3. For drag and drop, install the pinned integration with `py -3 -m pip install tkinterdnd2==0.4.3`. The file chooser also works without that module.
-4. Double-click **Start-ClipFit.cmd** in the extracted project folder.
+| Preset | Aspect ratio |
+| --- | --- |
+| YouTube video | 16:9 |
+| YouTube Shorts, Instagram Reels and Story | 9:16 |
+| Instagram feed | 4:5 |
+| Square post | 1:1 |
+| Portrait | 2:3 |
 
-The packaged application includes Python and the media tools. Source setup is only needed for development.
+These presets set the shape. The final resolution depends on the source, duration and file-size limit. ClipFit saves the video locally. You choose where to share it.
 
-## Verify a build
+## Keep a project
 
-Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. The tests generate synthetic footage, encode it, inspect the streams, and exercise trim, byte limits, safe output handling, passthrough, preview, and cancellation.
+Use **Project → Save project** to keep an editable `.clipfit` file. Keep the original media in place and any generated `.media` folder beside the project. Export an MP4 to send someone the finished video. The project file can contain local paths and caption text.
 
-To exercise the same smoke-test entry point as the packaged application, run `py -3 launcher.py --self-test input.mp4 fresh-output.mp4 1000000`.
+There is no preset track count. Preview and export times depend on the computer, source resolution, effects and number of overlapping tracks. Edited projects may take a moment to prepare a lower-resolution playback copy. The final export uses the original media. Leave enough space for temporary files and the finished MP4.
 
-## Store release
+| Action | Keyboard shortcut |
+| --- | --- |
+| Add files / insert here | Ctrl+O / Ctrl+I |
+| Split / duplicate | Ctrl+B / Ctrl+D |
+| Undo / redo | Ctrl+Z / Ctrl+Y |
+| Play or pause / full screen | Space / F11 |
+| Save project / export MP4 | Ctrl+S / Ctrl+Enter |
 
-The private repository can build Windows x64 distributions with GitHub Actions. Store submission requires the actual Partner Center identity values, native Windows verification, and Microsoft's certification. The Store listing, privacy policy and submission notes are in the store directory.
+## Run from source
+
+1. Install Python 3.12 with Tcl/Tk and the Windows Python launcher.
+2. Install FFmpeg with FFprobe, libx264 and AAC support. Put both tools on PATH or place their executables in a `bin` folder beside `launcher.py`.
+3. Run `py -3 -m pip install Pillow==12.2.0 tkinterdnd2==0.4.3` and launch **Start-ClipFit.cmd**.
+
+Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. The media tests generate local footage and examine the result. Some checks require a graphical desktop or Windows speech components. To exercise the packaged app's export check from source, run `py -3 launcher.py --self-test input.mp4 fresh-output.mp4 1000000`.
+
+[Support](store/support.md) · [Privacy](store/privacy.md) · [Release checks](store/release.md)

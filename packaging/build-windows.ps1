@@ -3,14 +3,14 @@ param(
     [string]$IdentityName = 'uniqueoss.ClipFitFree',
     [string]$Publisher = 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388',
     [string]$PublisherDisplayName = 'uniqueoss',
-    [string]$Version = '1.0.0.0'
+    [string]$Version = '1.1.0.0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Version -notmatch '^[1-9]\d*\.\d+\.\d+\.0$' -or [version]$Version -gt [version]'65535.65535.65535.0' -or
     (($Version.Split('.') | Where-Object { [int64]$_ -gt 65535 }).Count -gt 0)) {
-    throw 'Use a Store package version such as 1.0.0.0 with each field at most 65535.'
+    throw 'Use a Store package version such as 1.1.0.0 with each field at most 65535.'
 }
 $buildForStore = ($IdentityName -ne '' -or $Publisher -ne '' -or $PublisherDisplayName -ne '')
 if ($buildForStore -and (!$IdentityName -or !$Publisher -or !$PublisherDisplayName)) {
@@ -20,7 +20,7 @@ if (!(Test-Path build/windows-tools/sources/FFmpeg.tar.gz)) { throw 'Build the b
 $env:PATH = (Resolve-Path 'build/windows-tools/bin').Path + ';' + $env:PATH
 python -m pip install -r packaging/requirements-windows.txt
 python -m unittest discover -s tests -v
-python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all tkinterdnd2 --icon packaging/assets/icon.ico --name ClipFit launcher.py
+python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all tkinterdnd2 --hidden-import PIL._imagingtk --hidden-import PIL._imagingft --hidden-import PIL.WebPImagePlugin --icon packaging/assets/icon.ico --name ClipFit launcher.py
 $app = 'dist/ClipFit'
 Copy-Item 'build/windows-tools/*' $app -Recurse -Force
 New-Item -Type Directory -Path "$app/assets" -Force | Out-Null
@@ -49,15 +49,35 @@ try {
     & $ffmpeg -v error -xerror -i $dst -f null -
     $scene = Join-Path $testRoot 'Sunset on the lake.mp4'
     & $ffmpeg -v error -i packaging/assets/Sample.png -vf "zoompan=z='1+on/3600':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=750:s=1280x720:fps=25" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -crf 12 $scene
-    $gui = Start-Process "$app/ClipFit.exe" -ArgumentList "`"$scene`"" -PassThru
-    try {
-        $until = (Get-Date).AddSeconds(45)
-        do { Start-Sleep -Milliseconds 300; $gui.Refresh() }
-        until ($gui.HasExited -or $gui.MainWindowHandle -ne 0 -or (Get-Date) -gt $until)
-        if ($gui.HasExited -or $gui.MainWindowHandle -eq 0) { throw 'ClipFit did not open a desktop window.' }
-        New-Item -Type Directory -Path artifacts -Force | Out-Null
-        python packaging/capture-window.py ($gui.MainWindowHandle.ToInt64()) artifacts/ClipFit-Free-Windows.png
-    } finally { if (!$gui.HasExited) { Stop-Process -Id $gui.Id -Force } }
+    # Exercise the same executable with an empty project, then with the
+    # editor's example project. Never capture any other window on the host.
+    foreach ($mode in @('normal', 'example')) {
+        $launch = @{ FilePath = "$app/ClipFit.exe"; PassThru = $true }
+        if ($mode -eq 'example') { $launch.ArgumentList = @('--example', "`"$scene`"") }
+        $gui = Start-Process @launch
+        try {
+            $until = (Get-Date).AddSeconds(45)
+            do { Start-Sleep -Milliseconds 300; $gui.Refresh() }
+            until ($gui.HasExited -or ($gui.MainWindowHandle -ne 0 -and $gui.MainWindowTitle -like '*ClipFit Free*') -or (Get-Date) -gt $until)
+            if ($gui.HasExited -or $gui.MainWindowHandle -eq 0 -or $gui.MainWindowTitle -notlike '*ClipFit Free*') {
+                throw "The frozen editor failed to launch in $mode mode."
+            }
+            if ($mode -eq 'normal') {
+                Start-Sleep -Seconds 2
+                $gui.Refresh()
+                if ($gui.HasExited -or !$gui.Responding) { throw 'The empty project window is not responding.' }
+            } else {
+                New-Item -Type Directory -Path artifacts -Force | Out-Null
+                python packaging/capture-window.py ($gui.MainWindowHandle.ToInt64()) artifacts/ClipFit-Free-Windows.png
+            }
+        } finally {
+            if (!$gui.HasExited) {
+                Stop-Process -Id $gui.Id -Force
+                $gui.WaitForExit()
+            }
+            $gui.Dispose()
+        }
+    }
 } finally { Remove-Item -LiteralPath $testRoot -Recurse -Force }
 New-Item -Type Directory -Path artifacts -Force | Out-Null
 # ZIP contains the same tested app, bundled sources and license files.

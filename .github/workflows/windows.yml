@@ -13,7 +13,7 @@ on:
       version:
         description: 'Store version (last field must be zero)'
         required: true
-        default: '1.0.0.0'
+        default: '1.1.0.0'
         type: string
       identity_name:
         description: 'Package/Identity/Name from the reserved Store product'
@@ -31,7 +31,6 @@ permissions:
   contents: read
 jobs:
   encoder:
-    if: "!startsWith(github.event.head_commit.message, 'Recapture ClipFit Free 1.0.0')"
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:
@@ -78,7 +77,7 @@ jobs:
           STORE_IDENTITY: ${{ inputs.identity_name || vars.CLIPFIT_IDENTITY_NAME || 'uniqueoss.ClipFitFree' }}
           STORE_PUBLISHER: ${{ inputs.publisher || vars.CLIPFIT_PUBLISHER || 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388' }}
           STORE_DISPLAY: ${{ inputs.publisher_display_name || vars.CLIPFIT_PUBLISHER_DISPLAY || 'uniqueoss' }}
-          STORE_VERSION: ${{ inputs.version || '1.0.0.0' }}
+          STORE_VERSION: ${{ inputs.version || '1.1.0.0' }}
         run: |
           ./packaging/build-windows.ps1 -IdentityName "$env:STORE_IDENTITY" -Publisher "$env:STORE_PUBLISHER" -PublisherDisplayName "$env:STORE_DISPLAY" -Version "$env:STORE_VERSION"
       - uses: actions/upload-artifact@v4
@@ -88,7 +87,7 @@ jobs:
           retention-days: 30
           if-no-files-found: error
   release:
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release ClipFit Free 1.0.0')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release ClipFit Free 1.1.0')))
     runs-on: ubuntu-24.04
     needs: windows
     permissions:
@@ -106,7 +105,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
-          VERSION: ${{ inputs.version || '1.0.0.0' }}
+          VERSION: ${{ inputs.version || '1.1.0.0' }}
         run: |
           set -euo pipefail
           test "$(gh repo view --json visibility --jq .visibility)" = PRIVATE
@@ -126,41 +125,4 @@ jobs:
           cp ../packaging/assets/StoreListingLogo.png ClipFit-Free-Logo.png
           files+=(ClipFit-Free-Logo.png)
           for file in "${files[@]}"; do test -s "$file"; done
-          gh release create "$tag" "${files[@]}" --target "$RELEASE_SHA" --title "ClipFit Free $VERSION" --notes "Windows x64 package, portable application, listing artwork, and checksums from the verified Windows build."
-
-  listing-capture:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Recapture ClipFit Free 1.0.0')
-    runs-on: windows-2022
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Capture the released application on Windows
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          if ((gh repo view --json visibility --jq .visibility) -ne 'PRIVATE') { throw 'Expected private repository.' }
-          gh release download v1.0.0 --pattern '*-win-x64.zip'
-          if ((Get-FileHash ClipFit-Free-1.0.0.0-win-x64.zip).Hash -ne '00dc4a6e8364c8cd7d269825d9a20e9d744436f83261a7737f1ffc07b59feeb4') { throw 'Unrecognized release file.' }
-          tar.exe -xf ClipFit-Free-1.0.0.0-win-x64.zip
-          $scene = Join-Path $PWD 'Sunset on the lake.mp4'
-          & .\ClipFit\bin\ffmpeg.exe -v error -i packaging/assets/Sample.png -vf "zoompan=z='1+on/3600':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=750:s=1280x720:fps=25" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -crf 12 $scene
-          $gui = Start-Process ".\ClipFit\ClipFit.exe" -ArgumentList "`"$scene`"" -PassThru
-          try {
-              $until = (Get-Date).AddSeconds(45)
-              do { Start-Sleep -Milliseconds 300; $gui.Refresh() }
-              until ($gui.HasExited -or $gui.MainWindowHandle -ne 0 -or (Get-Date) -gt $until)
-              if ($gui.HasExited -or $gui.MainWindowHandle -eq 0) { throw 'Could not launch ClipFit Free.' }
-              python packaging/capture-window.py ($gui.MainWindowHandle.ToInt64()) ClipFit-Free-Editor.png
-          } finally { if (!$gui.HasExited) { Stop-Process -Id $gui.Id -Force } }
-          gh release upload v1.0.0 ClipFit-Free-Editor.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ClipFit-Free-Editor
-          path: ClipFit-Free-Editor.png
+          gh release create "$tag" "${files[@]}" --target "$RELEASE_SHA" --title "ClipFit Free $VERSION" --notes "Windows x64 video editor with a multitrack timeline, music, captions, effects and social video presets. Extract the complete portable ZIP and run ClipFit.exe. The MSIX is for submission to Microsoft Partner Center."

@@ -5,7 +5,7 @@ import shutil
 import sys
 
 destination = Path(sys.argv[1])
-for package in ("tkinterdnd2", "pyinstaller"):
+for package in ("tkinterdnd2", "pyinstaller", "Pillow"):
     metadata = importlib.metadata.distribution(package)
     for relative in metadata.files or ():
         name = relative.name.lower()

@@ -1,0 +1,1172 @@
+"""ClipFit Free timeline editor. Keep UI and media processing on separate threads."""
+from __future__ import annotations
+
+from collections import OrderedDict
+from copy import deepcopy
+from io import BytesIO
+from pathlib import Path
+import math
+import os
+import queue
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from uuid import uuid4
+
+from PIL import Image, ImageOps, ImageTk
+from . import captions, engine, project, sequence, soundtools, stock
+from .icons import icon
+from .inspector import Inspector
+from .library_panel import LibraryPanel
+from .music import MusicDialog
+from .player import Player
+from .timeline import stamp
+from .tracks import Tracks
+from .ui import ACCENT, BG, BORDER, INK, MUTED, PAPER, ClipFitApp, label, open_video
+
+
+def button(parent, text, command, style="White", **kwargs):
+    return ttk.Button(parent, text=text, style=style+".TButton", command=command,
+                      width=kwargs.pop('width', -1), cursor="hand2", **kwargs)
+
+
+def thumbnail(path):
+    data=engine.thumbnail(path, width=184)
+    with Image.open(BytesIO(data)) as im:
+        return ImageOps.fit(im.convert('RGB'),(104,58),Image.Resampling.LANCZOS)
+
+
+def prepare(sources, temp):
+    results=[]
+    for path in sources:
+        path=Path(path).resolve()
+        is_photo=path.suffix.lower() in project.PHOTOS
+        if is_photo:
+            target=temp/(uuid4().hex[:6]+' '+path.stem+'.mp4')
+            project.photo_clip(path,target)
+            path=target
+        clip=project.new_clip(path)
+        if is_photo:
+            clip.update(photo=True,generated=True)
+        results.append((clip,thumbnail(path)))
+    return results
+
+
+class Studio:
+    def __init__(self,root):
+        self.root=root
+        root.title("ClipFit Free")
+        root.configure(bg=BG)
+        root.minsize(934,610)
+        root.maxsize(8192,8192)
+        root.geometry(f"{min(1320,max(934,root.winfo_screenwidth()-68))}x{min(824,max(610,root.winfo_screenheight()-94))}")
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.clips,self.overlays,self.music=[],[],{}
+        self.layers,self.songs=[],[]
+        self.frames=OrderedDict()
+        self.items,self.photos={},{}
+        self.history,self.future=[],[]
+        self.selected=(None,0)
+        self.path=self.result=None
+        self.dirty=False
+        self.events=queue.SimpleQueue()
+        self.temp=Path(tempfile.mkdtemp(prefix='clipfit-studio-'))
+        self.preview_dirs=[self.temp]
+        self.position=0.
+        self.layout=tk.StringVar(value='Original size')
+        self.fit=tk.StringVar(value='fit')
+        self.limit=tk.StringVar(value='10')
+        self.busy=self.closing=self.full=False
+        self.locks=set()
+        self.display_image=self.request=self.rendered=None
+        self.drawing=False
+        self.last_snapshot=None
+        self.timer=self.refit=None
+        self.proxy=None
+        self.revision=0
+        self.player=Player(root,self.play_frame,self.ended,self.error)
+        ClipFitApp._styles(self)
+        ttk.Style(root).configure("TCombobox",padding=(5,5),arrowsize=13)
+        style=ttk.Style(root)
+        style.configure('Header.TCombobox',padding=(8,6),arrowsize=11,
+                        arrowcolor=ACCENT,bordercolor=BORDER,lightcolor=PAPER,darkcolor=PAPER)
+        style.map('Header.TCombobox',fieldbackground=[('readonly','#f4f4fc'),('!disabled',PAPER)],
+                  selectbackground=[('readonly','#f4f4fc')],selectforeground=[('readonly',INK)])
+        root.option_add("*TCombobox*Listbox.font",("Segoe UI",10))
+        self._header()
+        self._footer()
+        self._timeline()
+        self._workspace()
+        self._bindings()
+        self.sync()
+        self.poll_id=root.after(18,self.poll)
+
+    @property
+    def total(self):
+        return project.duration(self.clips)
+
+    @property
+    def aspect(self):
+        return project.LAYOUTS[self.layout.get()]
+
+    def _header(self):
+        head=self.header=tk.Frame(self.root,bg=PAPER,padx=14,pady=10)
+        head.pack(fill='x')
+        base=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parents[1]/'packaging'
+        logo=base/'assets'/'Square150x150Logo.png'
+        if logo.is_file():
+            mark=tk.PhotoImage(file=str(logo))
+            self.root.iconphoto(True,mark)
+            self.brand=mark.subsample(4)
+            tk.Label(head,bg=PAPER,image=self.brand).pack(side="left",padx=(0,9))
+        label(head,'ClipFit Free',15,bold=True).pack(side='left')
+        self.menu=tk.Menu(head,tearoff=0)
+        for name,callback in [('New project',self.new),('Open project…',self.open_project),
+                ('Save project',self.save),('Save project as…',lambda:self.save(True)),
+                ('Add videos and photos…',self.choose),('Insert at playhead…',lambda:self.choose(True)),
+                ('Save current frame…',self.snapshot),('Keyboard shortcuts',self.help)]:
+            self.menu.add_command(label=name,command=callback)
+        b=button(head,'Project  ▾',lambda:self.menu.tk_popup(b.winfo_rootx(),b.winfo_rooty()+b.winfo_height()))
+        b.pack(side='left',padx=(10,4))
+        self.export=button(head,'Export MP4',lambda:self.render('export'),'Action')
+        self.export.pack(side='right',padx=(10,0))
+        label(head,'MB',10,MUTED).pack(side='right',padx=(3,0))
+        self.size_box=ttk.Combobox(head,style='Header.TCombobox',textvariable=self.limit,values=('10','25','50','100','250','500'),
+                                  font=('Segoe UI',10),width=6)
+        self.size_box.pack(side='right')
+        label(head,'Max',10,MUTED).pack(side='right',padx=(11,4))
+        self.shape=ttk.Combobox(head,style='Header.TCombobox',textvariable=self.layout,values=tuple(project.LAYOUTS),state='readonly',
+                                font=('Segoe UI',10),width=22)
+        self.shape.pack(side='right')
+        self.shape.bind('<<ComboboxSelected>>',lambda _:self.reframe())
+        self.limit.trace_add('write',lambda *_:self.size_changed())
+        self.preview_btn=button(head,'Preview 5s',lambda:self.render('preview'),'Light')
+        self.preview_btn.pack(side='right',padx=(2,10))
+        tk.Frame(self.root,bg=BORDER,height=1).pack(fill='x')
+
+    def _footer(self):
+        f=self.footer=tk.Frame(self.root,bg=BG,padx=12,pady=4)
+        f.pack(side='bottom',fill='x')
+        self.status=label(f,"Add a video or photo to begin.",9,MUTED,bg=BG,width=1)
+        self.status.pack(side='left',fill='x',expand=True)
+        self.open_result=button(f,"Open video",lambda:self.play_file(self.result),"Light")
+        self.stats=label(f,"",9,MUTED,bg=BG)
+        self.stats.pack(side='right')
+
+    def _timeline(self):
+        frame=self.timeline_area=tk.Frame(self.root,bg=PAPER,height=232)
+        frame.pack(side='bottom',fill='x',padx=9)
+        frame.pack_propagate(False)
+        toolbar=tk.Frame(frame,bg=PAPER,padx=7,pady=4)
+        toolbar.pack(fill='x')
+        self.scissors=icon('Split',True,16)
+        ttk.Style(self.root).configure('Tool.TButton',padding=(6,5),font=('Segoe UI',9),background=PAPER,foreground=INK,bordercolor=PAPER,lightcolor=PAPER,darkcolor=PAPER)
+        ttk.Style(self.root).map('Tool.TButton',background=[('active','#efeffe')])
+        for text,func in [('Undo',self.undo),('Redo',self.redo),('Split',self.split),
+                          ('Duplicate',self.duplicate),('Delete',self.remove),
+                          ('+ Video track',self.add_layer),('+ Music track',self.add_song),('Watermark',self.watermark_menu)]:
+            b=button(toolbar,text,func,'Tool')
+            if text=='Split':
+                b.configure(image=self.scissors,compound='left',text='  Split')
+            if text=='Watermark':
+                self.mark_button=b
+            b.pack(side='left',padx=1)
+        self.more=tk.Menu(toolbar,tearoff=0)
+        for name,action in [('Insert videos here…',lambda:self.choose(True)),
+                 ('Lock or unlock selected track',self.toggle_lock),('Mute or restore sound',self.mute),
+                 ('Edit selected music…',self.sound),('Record voice-over…',self.voice),
+                 ('Detach audio…',self.detach),('Reset selected clip',self.reset_clip),
+                 ('Save frame…',self.snapshot)]:
+            self.more.add_command(label=name,command=action)
+        self.more_btn=button(toolbar,'More  ▾',lambda:self.more.tk_popup(self.more_btn.winfo_rootx(),self.more_btn.winfo_rooty()+34))
+        self.more_btn.pack(side='left')
+        for name,factor in [('+',1.5),('Fit',0),('−',1/1.5)]:
+            button(toolbar,name,lambda n=factor:self.tracks.zoom(n),'Light').pack(side='right',padx=1)
+        tk.Frame(frame,bg=BORDER,height=1).pack(fill='x')
+        self.tracks=Tracks(frame,self.select,self.seek,self.trim,self.reorder,on_music_move=self.move_music,on_offset=self.move_extra)
+        self.tracks.pack(fill='both',expand=True)
+
+    def _workspace(self):
+        body=self.body=tk.Frame(self.root,bg=BG)
+        body.pack(fill='both',expand=True,padx=9,pady=9)
+        body.rowconfigure(0,weight=1)
+        body.columnconfigure(0,minsize=314)
+        body.columnconfigure(1,weight=1)
+        body.columnconfigure(2,minsize=248)
+        self.library=LibraryPanel(body,self.invoke)
+        self.library.grid(row=0,column=0,sticky='nsew')
+        right=self.inspector=Inspector(body,self.update)
+        right.grid(row=0,column=2,sticky='nsew')
+        mid=self.center=tk.Frame(body,bg=PAPER,padx=8,pady=7)
+        mid.grid(row=0,column=1,sticky='nsew',padx=8)
+        top=tk.Frame(mid,bg=PAPER)
+        top.pack(fill='x',pady=(0,6))
+        self.name=label(top,'Preview',10,INK,True,width=1)
+        self.name.pack(side='left',fill='x',expand=True)
+        self.fit_button=button(top,'Fit',lambda:self.reframe('fit'),'Light')
+        self.fill_button=button(top,'Crop to fill',lambda:self.reframe('fill'),'Light')
+        self.control=tk.Frame(mid,bg=PAPER)
+        self.control.pack(fill='x',side='bottom',pady=(6,0))
+        self.playbtn=button(self.control,'Play',self.play,'Action',width=5)
+        self.playbtn.pack(side='left')
+        self.clock=label(self.control,'00:00 / 00:00',9,MUTED)
+        self.clock.pack(side='left',padx=6)
+        self.bigbutton=button(self.control,'Full',self.fullscreen)
+        self.bigbutton.pack(side='right')
+        self.canvas=tk.Canvas(mid,bg='#191b32',width=120,height=110,cursor='hand2',highlightthickness=0)
+        self.canvas.pack(fill='both',expand=True)
+        self.canvas.bind('<Button-1>',lambda _:self.play() if self.clips else self.choose())
+        self.canvas.bind('<Configure>',self.resize)
+        self.root.bind('<Configure>',self.resize_body,add='+')
+        try:
+            self.root.drop_target_register('DND_Files')
+            self.root.dnd_bind('<<Drop>>',self.drop)
+            self.drop_enabled=True
+        except (AttributeError,tk.TclError):
+            self.drop_enabled=False
+
+    def resize_body(self,e):
+        if e.widget is self.root:
+            h=max(192,min(244,round(e.height*.306)))
+            if int(self.timeline_area['height'])!=h:
+                self.timeline_area.configure(height=h)
+
+    def resize(self,_):
+        self.draw()
+        if self.refit:
+            self.root.after_cancel(self.refit)
+        self.refit=self.root.after(125,self.request_frame)
+
+    def fullscreen(self):
+        if self.busy:return
+        self.full=not self.full
+        self.pause()
+        self.root.attributes('-fullscreen',self.full)
+        self.bigbutton.configure(text="Exit full" if self.full else "Full")
+        if self.full:
+            self.library.grid_remove()
+            self.inspector.grid_remove()
+            self.header.pack_forget()
+            self.timeline_area.pack_forget()
+            self.body.columnconfigure(0,minsize=0)
+            self.body.columnconfigure(2,minsize=0)
+        else:
+            self.library.grid()
+            self.inspector.grid()
+            self.body.columnconfigure(0,minsize=314)
+            self.body.columnconfigure(2,minsize=248)
+            self.header.pack(before=self.body,fill='x')
+            self.timeline_area.pack(before=self.body,side='bottom',fill='x',padx=9)
+
+    def _bindings(self):
+        keys={'<Control-o>':self.choose,'<Control-s>':self.save,'<Control-i>':lambda:self.choose(True),
+              '<Control-b>':self.split,'<Control-d>':self.duplicate,'<Control-z>':self.undo,
+              '<Control-y>':self.redo,'<Control-Return>':lambda:self.render('export'),
+              '<Control-m>':self.add_song,'<F11>':self.fullscreen,'<space>':self.play,
+              '<Delete>':self.remove,'<Escape>':self.escape,
+              '<Left>':lambda:self.seek(self.position-1/30),'<Right>':lambda:self.seek(self.position+1/30)}
+        def key(e,func):
+            if e.widget.winfo_class() in ('TEntry','Entry','Text','TCombobox','TButton','Button') and e.keysym not in ('Escape','F11'):
+                return
+            if not self.busy:
+                func()
+                return 'break'
+        for name,func in keys.items():
+            self.root.bind(name,lambda e,f=func:key(e,f))
+
+    def escape(self):
+        if self.full:self.fullscreen()
+        else:self.pause()
+
+    def help(self):
+        messagebox.showinfo("Editing shortcuts",
+            "Ctrl+O    Add videos and photos\nCtrl+I     Insert at playhead\nCtrl+B    Split\nCtrl+D    Duplicate\n"
+            "Ctrl+M    Add or trim music\nCtrl+Z    Undo\nCtrl+Y    Redo\n"
+            "Space    Play or pause\nF11        Full screen\nCtrl+S    Save project\nCtrl+Enter    Export MP4\n\n"
+            "Drag the ends of a clip to trim. Drag the middle of a clip to move it.",parent=self.root)
+
+    def say(self,text):
+        self.status.configure(text=text)
+
+    def error(self,reason):
+        self.pause()
+        self.say('Check your settings and try again.')
+        messagebox.showerror("ClipFit Free",str(reason),parent=self.root)
+
+    def play_file(self,path):
+        try:open_video(path)
+        except OSError as e:self.error(e)
+
+    def cap(self):
+        try:
+            size=float(self.limit.get().strip())
+            if math.isfinite(size) and 0.000001<=size<=100000:return int(size*1_000_000)
+        except ValueError:pass
+        raise ValueError('Enter a positive maximum file size in MB.')
+
+    def size_changed(self):
+        if not hasattr(self,'stats'):return
+        self.update_stats()
+        self.dirty=bool(self.clips)
+
+    def update_stats(self):
+        try:cap=self.cap()
+        except ValueError:
+            self.stats.configure(text='Enter a size in MB',fg='#af401f')
+            return
+        n=len(self.clips)
+        text=f"{n} clip{'s' if n!=1 else ''}    ·    {stamp(self.total)}    ·    Up to {cap/1e6:g} MB"
+        warn=None
+        if self.total and cap*8/self.total<350000:warn='Low detail risk. Shorten the video or raise the size.'
+        if self.layout.get().startswith('YouTube Shorts') and self.total>180:
+            warn='Over 3 minutes. Trim for a Short.'
+        self.stats.configure(text=warn or text,fg='#934000' if warn else MUTED)
+
+    def reframe(self,method=None):
+        if method:self.fit.set(method)
+        if self.aspect=='original':
+            self.fit_button.pack_forget()
+            self.fill_button.pack_forget()
+            self.fit.set('fit')
+        else:
+            self.fill_button.pack(side='right',padx=1)
+            self.fit_button.pack(side='right',padx=1)
+            for b,v in [(self.fill_button,'fill'),(self.fit_button,'fit')]:
+                b.configure(style='Action.TButton' if self.fit.get()==v else 'Light.TButton')
+            self.say('Fit keeps the whole picture. Crop to fill trims the edges.')
+        self.changed()
+
+    def record(self,key=None):
+        now=time.monotonic()
+        if key is None or not self.last_snapshot or key!=self.last_snapshot[0] or now-self.last_snapshot[1]>.65:
+            self.history.append(self.state())
+            del self.history[:-60]
+        self.last_snapshot=(key,now)
+        self.future.clear()
+
+    def state(self):
+        return deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position))
+
+    def restore(self,src,dest):
+        if not src or self.busy:return
+        dest.append(self.state())
+        self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position=src.pop()
+        self.last_snapshot=None
+        self.changed()
+
+    def undo(self):self.restore(self.history,self.future)
+    def redo(self):self.restore(self.future,self.history)
+
+    def changed(self):
+        self.pause()
+        self.dirty=True
+        self.revision+=1
+        self.frames.clear()
+        for key,group in (('offset',self.layers),('music_offset',self.songs)):
+            for track in group:
+                if track.get(key,0)>=self.total:track[key]=max(0.,self.total-.05)
+        if self.music.get('music_offset',0)>=self.total and self.music.get('music'):
+            self.music['music_offset']=max(0.,self.total-.05)
+        if self.proxy:
+            try:self.proxy.unlink(missing_ok=True)
+            except OSError:pass
+            self.proxy=None
+        self.result=None
+        self.open_result.pack_forget()
+        self.sync()
+
+    def selected_data(self):
+        k,i=self.selected
+        if k=='video' and i<len(self.clips):return self.clips[i]
+        if k=='text' and i<len(self.overlays):return self.overlays[i]
+        if k=='music' and self.music.get('music'):return self.music
+        if k=='layer' and i<len(self.layers):return self.layers[i]
+        if k=='song' and i<len(self.songs):return self.songs[i]
+        return {}
+
+    def show_selection(self):
+        k,i=self.selected
+        data=self.selected_data()
+        self.inspector.update_selection(k,i,data,self.total,self.photos.get(data.get('path')))
+        self.name.configure(text=('Preview' if not self.clips else self.clips[project.locate(self.clips,self.position)[0]]['path'].name))
+
+    def select(self,kind,index):
+        self.selected=(kind,index)
+        self.show_selection()
+        self.say('Track locked. Choose More to unlock.' if kind in self.locks else
+                 {'song':'Drag the song to move it. Drag the ends to trim.',
+                  'layer':'Drag the layer to move it. Resize and position it on the right.',
+                  'music':'Drag the song to reposition it. Drag its ends to trim.',
+                  'text':'Edit text on the right or drag it to change its timing.',
+                  'video':'Drag the ends to trim or drag a clip to move it.'}.get(kind,''))
+
+    def sync(self):
+        self.position=max(0.,min(self.total,self.position))
+        self.tracks.update_project(self.clips,self.overlays,self.music,self.selected,self.photos,layers=self.layers,songs=self.songs)
+        self.library.refresh(self.items,self.photos,self.overlays)
+        self.show_selection()
+        self.root.title("ClipFit Free   ·   "+(self.path.stem if self.path else 'Untitled project'))
+        self.update_stats()
+        for b in (self.preview_btn,self.export,self.playbtn):
+            b.state(['!disabled'] if self.clips else ['disabled'])
+        self.seek(self.position)
+
+    def locked(self,k):
+        if self.busy:return True
+        if k in self.locks:
+            self.say('This track is locked. Open More to unlock it.')
+            return True
+        return False
+
+    def toggle_lock(self):
+        k=self.selected[0]
+        if k:
+            self.locks.symmetric_difference_update({k})
+            self.say(k.capitalize()+' track '+('locked.' if k in self.locks else 'unlocked.'))
+
+    def update(self,kind,index,changes):
+        if changes.get('edit'):return self.sound()
+        if self.locked(kind):
+            self.root.after_idle(self.sync)
+            return
+        if (kind,index)!=self.selected:return
+        self.record((kind,index,tuple(changes)))
+        self.selected_data().update(changes)
+        if kind=='layer':
+            c=self.layers[index]
+            if not c['offset']<=self.position<c['offset']+project.length(c):
+                self.position=c['offset']
+        if kind=='video' and ('start' in changes or 'end' in changes):
+            self.position=project.duration(self.clips[:index])
+            if 'start' not in changes:self.position+=max(0.,project.length(self.clips[index])-.05)
+        self.changed()
+
+    def trim(self,kind,index,start,end):
+        if self.locked(kind) or start>=end:
+            self.sync()
+            return
+        self.record()
+        if kind=='music':
+            offset=max(0.,self.music.get('music_offset',0)+start-self.music.get('music_start',0))
+            self.music.update(music_start=start,music_end=end,music_offset=offset)
+        elif kind=='layer':
+            c=self.layers[index]
+            c.update(offset=max(0.,c['offset']+(start-c['start'])/c['speed']),start=start,end=end)
+            self.position=c['offset']
+        elif kind=='song':
+            m=self.songs[index]
+            m.update(music_offset=max(0.,m.get('music_offset',0.)+start-m['music_start']),music_start=start,music_end=end)
+        else:
+            (self.clips if kind=='video' else self.overlays)[index].update(start=start,end=end)
+        self.changed()
+
+    def move_extra(self,kind,index,seconds):
+        if self.locked(kind):return self.sync()
+        self.record()
+        track,key=(self.layers[index],'offset') if kind=='layer' else (self.songs[index],'music_offset')
+        track[key]=max(0.,min(self.total-.05,seconds))
+        self.say('Track starts at '+stamp(track[key]))
+        if kind=='layer':self.position=min(self.total,track[key]+.03)
+        self.changed()
+
+    def move_music(self,seconds):
+        if self.locked('music'):return self.sync()
+        self.record()
+        self.music['music_offset']=max(0.,min(self.total-.01,seconds))
+        self.say('Music starts at '+stamp(self.music['music_offset']))
+        self.changed()
+
+    def reorder(self,a,b):
+        if self.locked('video'):return self.sync()
+        if a==b:return
+        self.record()
+        self.clips.insert(b,self.clips.pop(a))
+        self.selected=('video',b)
+        self.position=project.duration(self.clips[:b])
+        self.changed()
+
+    def cut_at_head(self):
+        if not self.clips or self.position>=self.total-.02:return len(self.clips)
+        index,at=project.locate(self.clips,self.position)
+        c=self.clips[index]
+        if at-c['start']<.04:return index
+        if c['end']-at<.04:return index+1
+        self.clips.insert(index+1,dict(c,start=at,transition='Cut'))
+        c['end']=at
+        return index+1
+
+    def split(self):
+        k,i=self.selected
+        if k in ('layer','music','song','text'):
+            if self.locked(k):return
+            c=self.selected_data()
+            offset=c.get('offset',0.) if k=='layer' else c.get('music_offset',0.)
+            a,b=('music_start','music_end') if k in ('music','song') else ('start','end')
+            if k=='text':offset=c['start']
+            at=c[a]+(self.position-offset)*c.get('speed',1.)
+            if min(at-c[a],c[b]-at)<.04:
+                return self.say('Place the playhead inside the selected item to split it.')
+            self.record()
+            other=c.copy()
+            other[a]=at
+            c[b]=at
+            if k=='layer':
+                other.update(offset=self.position,transition='Cut')
+                self.layers.append(other)
+                self.selected=('layer',len(self.layers)-1)
+            elif k=='text':
+                self.overlays.append(other)
+                self.selected=('text',len(self.overlays)-1)
+            else:
+                other.pop('original_volume',None)
+                other['music_offset']=self.position
+                self.songs.append(other)
+                self.selected=('song',len(self.songs)-1)
+            self.changed()
+            return
+        if self.locked('video') or not self.clips:return
+        i,at=project.locate(self.clips,self.position)
+        if min(at-self.clips[i]['start'],self.clips[i]['end']-at)<.04:
+            self.say('Move the playhead inside the clip before splitting.')
+            return
+        self.record()
+        self.selected=('video',self.cut_at_head())
+        self.say('Clip split. Select either part to edit it.')
+        self.changed()
+
+    def remove(self):
+        k,i=self.selected
+        if not k or self.locked(k):return
+        self.record()
+        if k=='music':self.music={'original_volume':self.music.get('original_volume',1.)}
+        elif k=='song':self.songs.pop(i)
+        elif k=='layer':self.layers.pop(i)
+        elif k=='video':
+            self.clips.pop(i)
+            if not self.clips:
+                self.overlays,self.music,self.layers,self.songs=[],{},[],[]
+                self.position=0
+        else:self.overlays.pop(i)
+        self.selected=('video',min(len(self.clips)-1,i)) if self.clips else (None,0)
+        self.changed()
+        self.say('Removed from timeline. Undo restores the edit.')
+
+    def duplicate(self):
+        k,i=self.selected
+        if not k or self.locked(k):return
+        self.record()
+        c=self.selected_data().copy()
+        if k in ('music','song','layer'):
+            key='offset' if k=='layer' else 'music_offset'
+            duration=project.length(c) if k=='layer' else c['music_end']-c['music_start']
+            dest=self.layers if k=='layer' else self.songs
+            c.pop('original_volume',None)
+            c[key]=c.get(key,0)+duration
+            if c[key]>=self.total:c[key]=min(self.position,max(0.,self.total-.1))
+            dest.append(c)
+            self.selected=('layer' if k=='layer' else 'song',len(dest)-1)
+            self.position=c[key]
+            self.changed()
+            return
+        if k=='video':
+            self.clips.insert(i+1,c)
+            self.position=project.duration(self.clips[:i+1])
+        else:
+            if c['end']<self.total-.1:
+                c.update(start=c['end'],end=min(self.total,c['end']+c['end']-c['start']))
+            self.overlays.insert(i+1,c)
+            self.position=c['start']
+        self.selected=(k,i+1)
+        self.changed()
+
+    def reset_clip(self):
+        if self.selected[0] in ('video','layer'):
+            self.update(*self.selected,dict(**project.DEFAULT,start=0.,end=self.selected_data()['duration']))
+
+    def add_layer(self):
+        if self.locked('layer'):return
+        paths=filedialog.askopenfilenames(parent=self.root,title='Add video layers at the playhead',
+            filetypes=[('Videos or photos','*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.wmv *.jpg *.png *.webp *.jpeg *.bmp'),('All files','*')])
+        if paths:self.work('Adding video layers…',lambda _:prepare(paths,self.temp),self.accept_layers)
+
+    def accept_layers(self,batch):
+        if not batch:return
+        if not self.clips:
+            self.accept(batch[:1])
+            batch=batch[1:]
+            if not batch:return
+        self.record()
+        t=min(self.position,max(0.,self.total-.1))
+        for clip,im in batch:
+            p=clip['path']
+            self.items[p]=clip.copy()
+            self.photos[p]=ImageTk.PhotoImage(im)
+            drift=(len(self.layers)%5)*.15
+            self.layers.append(dict(clip,offset=t,x=.92-drift,y=.9-drift,scale=.38,opacity=1.))
+        self.selected=('layer',len(self.layers)-1)
+        self.position=t
+        self.inspector.tab='Layer'
+        self.changed()
+        self.say('Drag each layer to move it. The main video sets the project length.')
+
+    def choose(self,insert=False):
+        if self.locked("video"):return
+        paths=filedialog.askopenfilenames(parent=self.root,title="Insert here" if insert else "Add videos or photos",
+            filetypes=[("Videos and photos","*.mp4 *.mov *.mkv *.webm *.avi *.wmv *.m4v *.mpg *.mpeg *.mts *.m2ts *.png *.jpg *.jpeg *.webp *.bmp"),
+                       ("All files","*")])
+        if paths:self.add_files(paths,insert)
+
+    def drop(self,e):
+        paths=self.root.tk.splitlist(e.data)
+        if not self.busy and paths:
+            if len(paths)==1 and Path(paths[0]).suffix.lower() in ('.wav','.mp3','.flac','.aac','.m4a','.ogg'):
+                self.add_song(Path(paths[0]))
+            else:self.add_files(paths)
+        return "copy"
+
+    def add_files(self,paths,insert=False,example=False):
+        if self.locked('video'):return
+        self.work("Reading media…",lambda _:prepare(paths,self.temp),
+                  lambda batch:self.accept(batch,insert,example))
+
+    def accept(self,batch,insert=False,example=False):
+        if not batch:return
+        self.record()
+        pos=self.cut_at_head() if insert else len(self.clips)
+        offset=project.duration(self.clips[:pos])
+        for i,(clip,photo) in enumerate(batch):
+            p=clip['path']
+            self.items[p]=clip.copy()
+            if photo:self.photos[p]=ImageTk.PhotoImage(photo)
+            self.clips.insert(pos+i,clip.copy())
+        if insert:
+            extra=sum(project.length(c) for c,_ in batch)
+            for t in self.overlays:
+                if t['start']>=offset:t.update(start=t['start']+extra,end=t['end']+extra)
+                elif t['end']>offset:t['end']+=extra
+            for m in [self.music,*self.songs]:
+                if m.get('music_offset',0)>offset:m['music_offset']+=extra
+            for c in self.layers:
+                if c['offset']>offset:c['offset']+=extra
+        self.selected=('video',pos)
+        self.position=offset
+        if example:
+            self.position=self.total*.42
+            self.overlays=[dict(text='Sunset on the lake',start=1.,end=8.,position='Bottom',size=36,color='#ffffff')]
+        self.inspector.tab='Clip'
+        self.changed()
+        self.say("Drag to reorder clips. Drag either end to trim.")
+        self.canvas.focus_set()
+
+    def invoke(self,action,value=None):
+        if self.busy:return
+        if action=='import':return self.choose()
+        if action=='insert':return self.choose(True)
+        if action=='camera':
+            try:
+                if sys.platform!='win32':raise OSError('Use the Windows Camera app, then add your recording.')
+                os.startfile("microsoft.windows.camera:")
+                self.say('Record in Camera, then choose Add videos to import your recording.')
+            except OSError as exc:self.error(exc)
+            return
+        if action=='stock' and not self.locked('video'):
+            def generate(_):
+                path=self.temp/(value+'.mp4')
+                if not path.exists():stock.generate(value,path)
+                batch=prepare([path],self.temp)
+                batch[0][0]['generated']=True
+                return batch
+            return self.work('Preparing background…',generate,self.accept)
+        if action=='add' and not self.locked('video'):return self.accept([(self.items[value],None)])
+        if not self.clips:
+            self.say('Add a video or photo first.')
+            return
+        if action=='music':return self.sound()
+        if action=='add_song':return self.add_song()
+        if action=='voice':return self.voice()
+        if action=='detach':return self.detach()
+        if action=='mute':return self.mute()
+        if action in ('text','sticker'):return self.title(value,action=='sticker')
+        if action=='select_text':
+            self.position=self.overlays[value]['start']
+            self.selected=('text',value)
+            return self.sync()
+        if action in ('effects','adjust','transition'):
+            if self.selected[0] not in ('video','layer'):self.selected=('video',project.locate(self.clips,self.position)[0])
+            self.sync()
+            if action=='transition':
+                self.update(*self.selected,dict(transition=value))
+                self.seek((self.selected_data()['offset'] if self.selected[0]=='layer' else project.duration(self.clips[:self.selected[1]]))+.22)
+                self.say(value+' selected for this clip’s entrance.')
+            else:self.inspector.show_tab('Effects' if action=='effects' else 'Adjust')
+            return
+        if action in ('transcript','export_subs'):
+            rows=[x for x in self.overlays if not x.get('watermark') and not x.get('sticker')]
+            if not rows:return self.say('Import captions or add text first.')
+            ext='.txt' if action=='transcript' else '.srt'
+            target=filedialog.asksaveasfilename(parent=self.root,title='Save transcript' if ext=='.txt' else 'Save subtitles',
+                defaultextension=ext,filetypes=[('Text' if ext=='.txt' else 'Subtitles','*'+ext)])
+            if target:
+                try:
+                    if Path(target).suffix.lower()!=ext:raise ValueError('Choose a '+ext+' filename.')
+                    captions.write_captions(Path(target),rows)
+                    self.say('Saved '+Path(target).name)
+                except Exception as exc:self.error(exc)
+            return
+        if self.locked('text'):return
+        if action=='transcribe':
+            return self.work('Transcribing locally…',lambda stop:captions.transcribe(self.clips,progress=self.progress,cancel=stop),
+                             self.add_cues)
+        if action=='import_subs':
+            path=filedialog.askopenfilename(parent=self.root,title="Import captions",filetypes=[("Subtitles","*.srt *.vtt")])
+            if path:
+                try:self.add_cues(captions.read_captions(Path(path),self.total))
+                except Exception as exc:self.error(exc)
+
+    def add_cues(self,cues):
+        if not cues:return self.say('No words were found in this selection.')
+        self.record()
+        self.selected=('text',len(self.overlays))
+        self.overlays.extend(cues)
+        self.position=cues[0]['start']
+        self.changed()
+        self.say('Select a caption to edit its words and timing.')
+
+    def watermark_menu(self):
+        if not self.clips:return self.say('Add a video or photo first.')
+        menu=tk.Menu(self.root,tearoff=0)
+        menu.add_command(label="Text watermark",command=lambda:self.title('Your name',watermark=True))
+        menu.add_command(label="Logo watermark…",command=self.logo)
+        menu.tk_popup(self.mark_button.winfo_rootx(),self.mark_button.winfo_rooty()+32)
+
+    def logo(self):
+        path=filedialog.askopenfilename(parent=self.root,title='Choose a logo',filetypes=[('Images','*.png *.jpg *.jpeg *.webp *.bmp')])
+        if path:
+            try:
+                sequence.logo_image(Path(path),160,160)
+                self.title(Path(path).name,watermark=True,image=Path(path))
+            except Exception as exc:self.error(exc)
+
+    def title(self,text,sticker=False,watermark=False,image=None):
+        if self.locked('text') or not self.clips:return
+        start=0 if watermark else min(self.position,max(0,self.total-1.))
+        data=dict(text=text,start=start,end=self.total if watermark else min(start+4.,self.total),
+                  position='Center',color='#ffffff',size=70 if sticker else 42)
+        if sticker:data.update(sticker=True,color='#ffde6b')
+        if watermark:
+            data.update(watermark=True,x=.94,y=.92,opacity=.7,size=20 if image else 34)
+            if image:data.update(image=image)
+        self.record()
+        self.overlays.append(data)
+        self.selected=('text',len(self.overlays)-1)
+        if not watermark:self.position=start
+        self.changed()
+        self.say('Adjust the selected layer on the right. Drag its ends to change the timing.')
+
+    def add_song(self,path=None):
+        if not self.clips:return self.say('Add a main video or photo first.')
+        if self.locked('song') or self.locked('music'):return
+        self.pause()
+        t=min(self.position,max(0.,self.total-.1))
+        initial={'original_volume':self.music.get('original_volume',1.)}
+        if path:initial.update(music=path,music_start=0.,music_end=None)
+        def added(data):
+            if not data.get('music'):
+                self.record()
+                self.music['original_volume']=data.get('original_volume',1.)
+                self.changed()
+                return
+            self.record()
+            data['music_offset']=t
+            if self.music.get('music'):
+                self.music['original_volume']=data.pop('original_volume',1.)
+                self.songs.append(data)
+                self.selected=('song',len(self.songs)-1)
+            else:
+                self.music=data
+                self.selected=('music',0)
+            self.changed()
+            self.say('Drag the song to move it, trim either end, or split it at the playhead.')
+        dialog=MusicDialog(self.root,initial,self.total,added,self.play_file,self.preview_dirs)
+        if not path:dialog.after_idle(dialog.choose)
+
+    def sound(self,path=None):
+        if not self.clips:return self.say('Add a video or photo first.')
+        if self.locked('music'):return
+        self.pause()
+        if self.selected[0]=='song':
+            if self.locked('song'):return
+            i=self.selected[1]
+            original=self.songs[i]
+            def edit(data):
+                self.record()
+                self.music['original_volume']=data.pop('original_volume',1.)
+                if data.get('music'):
+                    data['music_offset']=original.get('music_offset',0.)
+                    self.songs[i]=data
+                else:
+                    self.songs.pop(i)
+                    self.selected=('video',0)
+                self.changed()
+            return MusicDialog(self.root,dict(original,original_volume=self.music.get('original_volume',1.)),self.total,
+                               edit,self.play_file,self.preview_dirs)
+        settings=self.music.copy()
+        if path:settings.update(music=path,music_start=0.,music_end=None)
+        MusicDialog(self.root,settings,self.total,self.apply_music,self.play_file,self.preview_dirs)
+
+    def apply_music(self,data):
+        self.record()
+        data['music_offset']=self.music.get('music_offset',0) if data.get('music')==self.music.get('music') else 0.
+        self.music=data
+        self.selected=('music',0) if data.get('music') else ('video',0)
+        self.changed()
+        self.say('Drag the song to move it. Drag either end to trim.' if data.get('music') else 'Original audio updated.')
+
+    def voice(self):
+        if not self.clips:return self.say('Add a video or photo first.')
+        if self.locked('music'):return
+        self.pause()
+        soundtools.VoiceDialog(self.root,self.add_song,self.temp)
+
+    def mute(self):
+        if self.locked('music'):return
+        self.record()
+        self.music['original_volume']=0. if self.music.get('original_volume',1.) else 1.
+        self.changed()
+        self.say('Original sound restored.' if self.music['original_volume'] else 'Original sound muted.')
+
+    def detach(self):
+        if not self.clips or self.locked('video'):return
+        i=self.selected[1] if self.selected[0]=='video' else project.locate(self.clips,self.position)[0]
+        c=self.clips[i]
+        if not c['has_audio']:return self.say('This clip has no audio to detach.')
+        name=filedialog.asksaveasfilename(parent=self.root,title='Save detached audio',defaultextension='.wav',
+                       filetypes=[('Wave audio','*.wav')],initialfile=c['path'].stem+' sound.wav')
+        if not name:return
+        def detached(p):
+            self.record()
+            c['volume']=0.
+            self.changed()
+            self.say('Audio saved separately. Drag the WAV file back to position it as music.')
+        self.work('Detaching audio…',lambda stop:soundtools.detach(c,Path(name),stop),detached)
+
+    def seek(self,t):
+        self.pause()
+        self.position=max(0,min(t,self.total))
+        self.show_time()
+        self.request_frame()
+
+    def show_time(self):
+        self.tracks.seek(self.position)
+        self.clock.configure(text=f"{stamp(round(self.position,1))}  /  {stamp(round(self.total,1))}")
+        if self.clips:
+            i,_=project.locate(self.clips,self.position)
+            self.name.configure(text=self.clips[i]['path'].name)
+
+    def request_frame(self):
+        if self.closing or self.player.playing:return
+        if not self.clips:
+            self.request=self.rendered=self.display_image=None
+            return self.draw()
+        i,at=project.locate(self.clips,self.position)
+        first=self.clips[0]
+        w,h=first['width'],first['height']
+        if first['rotate'] in (90,270):w,h=h,w
+        x,y=engine._SHAPES.get(self.aspect,(w,h))
+        edge=max(50,min(1440,int(min(self.canvas.winfo_width()/x,self.canvas.winfo_height()/y)*max(x,y))))
+        self.request=(self.revision,i,round(at,4),self.position,edge,self.aspect,self.fit.get(),(w,h))
+        if self.request in self.frames:
+            self.frames.move_to_end(self.request)
+            self.rendered=self.request
+            self.display_image=self.frames[self.request]
+            self.draw()
+            return
+        self.launch_frame()
+
+    def launch_frame(self):
+        req=self.request
+        if self.drawing or req is None or req==self.rendered or self.player.playing:return
+        _,i,at,t,width,aspect,fit,dims=req
+        c=self.clips[i].copy()
+        visible=[o.copy() for o in self.overlays if o['start']<=t<o['end']]
+        layers=[v.copy() for v in self.layers if v['offset']<=t<v['offset']+project.length(v)]
+        self.drawing=True
+        def worker():
+            try:
+                data=sequence.frame(c,visible,t,at,aspect=aspect,fit=fit,width=width,canvas=dims,layers=layers)
+                self.events.put(('frame',req,data,None))
+            except Exception as exc:self.events.put(('frame',req,None,str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def draw(self):
+        cv=self.canvas
+        cv.delete('all')
+        x=cv.winfo_width()/2
+        y=cv.winfo_height()/2
+        if self.display_image and self.clips:
+            cv.create_image(x,y,image=self.display_image)
+        else:
+            cv.create_rectangle(11,11,2*x-11,2*y-11,outline='#555c7a',dash=(4,4))
+            if not self.clips:
+                cv.create_oval(x-20,y-51,x+20,y-11,fill='#4f488a',outline='')
+                cv.create_polygon(x-4,y-40,x-4,y-22,x+10,y-31,fill='white')
+            title='Loading preview…' if self.clips else ('Drop videos or photos here' if self.drop_enabled else 'Choose videos or photos')
+            cv.create_text(x,y+10,text=title,fill='white',font=('Segoe UI',12,'bold'),width=max(180,int(2*x)-30),justify='center')
+            if not self.clips:cv.create_text(x,y+44,text='or click to browse',font=('Segoe UI',10),fill='#cdceeb')
+
+    def snapshot(self):
+        if not self.clips:return
+        self.pause()
+        path=filedialog.asksaveasfilename(title='Save current frame',parent=self.root,defaultextension='.png',
+                                         filetypes=[('PNG image','*.png')])
+        if not path:return
+        if Path(path).suffix.lower()!='.png' or Path(path).exists():
+            return self.say('Choose a new PNG filename.')
+        self.request_frame()
+        _,i,at,t,_,aspect,fit,dims=self.request
+        def write(_):
+            data=sequence.frame(self.clips[i],self.overlays,t,at,aspect=aspect,fit=fit,width=1920,canvas=dims,layers=self.layers)
+            with open(path,'xb') as f:f.write(data)
+        self.work('Saving frame…',write,lambda _:self.say('Saved '+Path(path).name))
+
+    def pause(self):
+        if self.player.playing:
+            self.player.stop()
+            self.rendered=None
+        self.playbtn.configure(text='Play')
+
+    def play(self):
+        if not self.clips or self.busy:return
+        if self.player.playing:
+            self.pause()
+            return
+        if self.position>=self.total-.05:self.position=0.
+        c=self.clips[0]
+        plain=(len(self.clips)==1 and all(c[k]==v for k,v in project.DEFAULT.items()) and
+               not self.layers and not self.songs and not self.overlays and self.aspect=='original' and not self.music.get('music') and self.music.get('original_volume',1)==1)
+        if plain:return self.play_path(c['path'],c['start'])
+        if self.proxy and self.proxy.exists():return self.play_path(self.proxy)
+        self.render('play')
+
+    def play_path(self,path,offset=0.):
+        self.play_offset=offset
+        self.playbtn.configure(text='Pause')
+        self.player.play(path,self.position+offset,self.total+offset,self.canvas.winfo_width(),self.canvas.winfo_height())
+
+    def play_frame(self,image,t):
+        self.display_image=image
+        self.rendered=None
+        self.position=max(0.,min(self.total,t-self.play_offset))
+        self.draw()
+        self.show_time()
+
+    def ended(self):
+        self.pause()
+        self.position=self.total
+        self.show_time()
+        self.request_frame()
+
+    def render(self,mode):
+        if self.busy or not self.clips:return
+        self.pause()
+        try:cap=self.cap()
+        except ValueError as e:return self.error(e)
+        if mode=='export':
+            path=filedialog.asksaveasfilename(parent=self.root,title='Export MP4',defaultextension='.mp4',
+                      initialfile=(self.path.stem if self.path else self.clips[0]['path'].stem)+'-clipfit.mp4',
+                      filetypes=[('MP4 video','*.mp4')],confirmoverwrite=True)
+            if not path:return
+            target=Path(path)
+            if any(target.exists() and p.exists() and p.samefile(target) for p in self.items):
+                return self.error('Choose a new filename to keep your original videos safe.')
+        else:
+            target=self.temp/(uuid4().hex+'.mp4')
+        overwrite=target.exists()
+        aspect,fit=self.aspect,self.fit.get()
+        clips,overlays,music,layers,songs=deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs))
+        def export(stop):
+            return sequence.render(clips,overlays,target,cap,sample=mode=='preview',proxy=mode=='play',aspect=aspect,fit=fit,
+                        overwrite=overwrite,progress=self.progress,cancel=stop,layers=layers,songs=songs,**music)
+        def done(result):
+            if mode=='export':
+                self.result=result.path
+                self.open_result.pack(side='right',padx=6)
+                self.say(f"Saved and checked   ·   {result.size_bytes/1e6:.2f} MB   ·   {result.path.name}")
+            elif mode=='play':
+                self.proxy=result.path
+                self.play_path(self.proxy)
+            else:
+                self.say('Preview ready. Check the picture and sound in your player.')
+                self.play_file(result.path)
+        self.work(dict(play='Preparing playback…',preview='Making a short preview…',export='Exporting your MP4…')[mode],export,done)
+
+    def work(self,title,worker,done):
+        if self.busy:return
+        self.pause()
+        self.busy=True
+        self.stop=threading.Event()
+        self.done=done
+        self.say(title)
+        window=self.waitbox=tk.Toplevel(self.root)
+        window.title('ClipFit Free')
+        window.configure(bg=PAPER)
+        window.transient(self.root)
+        window.resizable(False,False)
+        x=self.root.winfo_rootx()+self.root.winfo_width()//2-174
+        y=self.root.winfo_rooty()+self.root.winfo_height()//2-74
+        window.geometry(f"+{max(0,x)}+{max(0,y)}")
+        label(window,title,12,INK,True).pack(anchor='w',padx=18,pady=(18,12))
+        self.bar=ttk.Progressbar(window,length=315,mode='indeterminate')
+        self.bar.pack(padx=18)
+        self.bar.start(16)
+        def cancel():
+            self.stop.set()
+            cancelbtn.configure(text='Stopping…',state='disabled')
+        cancelbtn=button(window,'Cancel',cancel,'Light')
+        cancelbtn.pack(anchor='e',padx=18,pady=12)
+        window.protocol('WM_DELETE_WINDOW',cancel)
+        window.bind('<Escape>',lambda _:cancel())
+        window.grab_set()
+        def run():
+            try:
+                value=worker(self.stop)
+                self.events.put(('finished',value,None))
+            except Exception as exc:self.events.put(('finished',None,exc))
+        threading.Thread(target=run,daemon=True).start()
+
+    def progress(self,value):
+        self.events.put(('progress',value))
+
+    def poll(self):
+        for _ in range(100):
+            try:msg=self.events.get_nowait()
+            except queue.Empty:break
+            if msg[0]=='frame':
+                _,req,data,error=msg
+                self.drawing=False
+                if req==self.request and not self.player.playing:
+                    self.rendered=req
+                    if data:
+                        self.display_image=tk.PhotoImage(data=data,format='png')
+                        # Limit cached decoded frame memory to roughly 24 MiB.
+                        capacity=max(1,min(48,6_000_000//max(1,self.display_image.width()*self.display_image.height())))
+                        self.frames[req]=self.display_image
+                        while len(self.frames)>capacity:self.frames.popitem(last=False)
+                        self.draw()
+                    else:self.say(error or 'Preview unavailable.')
+                self.launch_frame()
+            elif msg[0]=='progress' and self.busy:
+                self.bar.stop()
+                self.bar.configure(mode='determinate',value=100*msg[1])
+            elif msg[0]=='finished':
+                _,value,error=msg
+                self.busy=False
+                self.bar.stop()
+                self.waitbox.destroy()
+                if isinstance(error,engine.Cancelled) or (self.stop.is_set() and not hasattr(value,'size_bytes')):
+                    self.say('Cancelled.')
+                elif error:self.error(error)
+                else:
+                    self.say('Ready.')
+                    try:self.done(value)
+                    except Exception as e:self.error(e)
+        self.poll_id=self.root.after(18,self.poll)
+
+    def save(self,save_as=False):
+        if not self.clips:return False
+        dest=self.path
+        if not dest or save_as:
+            result=filedialog.asksaveasfilename(parent=self.root,title='Save ClipFit project',defaultextension='.clipfit',
+                filetypes=[('ClipFit project','*.clipfit')],initialfile='My video.clipfit')
+            if not result:return False
+            dest=Path(result)
+        try:
+            self.cap()
+            project.save(dest,self.clips,self.overlays,self.music,self.layout.get(),self.fit.get(),self.limit.get(),layers=self.layers,songs=self.songs)
+        except Exception as exc:
+            self.error(exc)
+            return False
+        self.path=dest
+        self.dirty=False
+        self.root.title("ClipFit Free   ·   "+dest.stem)
+        self.say('Project saved. Keep your original media in place.')
+        return True
+
+    def confirm(self):
+        if not self.dirty or not self.clips:return True
+        answer=messagebox.askyesnocancel("Save changes?","Save this project before continuing?",parent=self.root)
+        return answer is False or (answer is True and self.save())
+
+    def clear(self):
+        self.history.clear()
+        self.future.clear()
+        self.locks.clear()
+        self.items.clear()
+        self.photos.clear()
+        self.selected=(None,0)
+        self.clips,self.overlays,self.music=[],[],{}
+        self.layers,self.songs=[],[]
+        self.frames=OrderedDict()
+        self.path=None
+        self.position=0.
+        self.display_image=None
+
+    def new(self):
+        if not self.confirm():return
+        self.clear()
+        self.layout.set('Original size')
+        self.limit.set('10')
+        self.reframe()
+        self.dirty=False
+        self.library.show('Media')
+        self.say('Add a video or photo to begin.')
+
+    def open_project(self):
+        if not self.confirm():return
+        filename=filedialog.askopenfilename(parent=self.root,title='Open project',filetypes=[('ClipFit project','*.clipfit')])
+        if not filename:return
+        def load(_):
+            values=project.read(Path(filename),with_tracks=True)
+            return values,{p:thumbnail(p) for p in set(c['path'] for c in values[0]+values[6])}
+        def opened(result):
+            self.clear()
+            (self.clips,self.overlays,self.music,shape,fit,limit,self.layers,self.songs),pictures=result
+            self.path=Path(filename)
+            self.layout.set(shape)
+            self.fit.set(fit)
+            self.limit.set(limit)
+            self.selected=('video',0)
+            for c in self.clips+self.layers:
+                self.items[c['path']]=dict(c,**project.DEFAULT,start=0.,end=c['duration'])
+            self.photos.update({p:ImageTk.PhotoImage(im) for p,im in pictures.items()})
+            self.reframe()
+            self.dirty=False
+            self.say('Project opened.')
+        self.work('Opening project…',load,opened)
+
+    def close(self):
+        self.pause()
+        if self.busy:
+            self.stop.set()
+            return
+        if not self.confirm():return
+        self.closing=True
+        self.root.after_cancel(self.poll_id)
+        if self.refit:self.root.after_cancel(self.refit)
+        for path in self.preview_dirs:shutil.rmtree(path,ignore_errors=True)
+        self.root.destroy()
+
+
+def main(path=None,example=False):
+    try:
+        from tkinterdnd2 import TkinterDnD
+        root=TkinterDnD.Tk()
+    except (ImportError, RuntimeError):root=tk.Tk()
+    editor=Studio(root)
+    if path:
+        root.after(220,lambda:editor.add_files([Path(path)],example=example))
+    root.mainloop()

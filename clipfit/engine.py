@@ -52,6 +52,9 @@ class _Source:
 # or follow playlists when a dropped file turns out to contain text.
 _INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
           "mov,matroska,webm,avi,flv,mpeg,mpegts,asf,ogg,hevc,h264,m4v"]
+_MUSIC_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
+                "wav,mp3,flac,aac," + _INPUT[-1]]
+_SHAPES = {"9:16": (9, 16), "16:9": (16, 9), "4:5": (4, 5), "1:1": (1, 1), "2:3": (2, 3)}
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -134,7 +137,57 @@ def probe(source: str | Path) -> MediaInfo:
     return _inspect(Path(source).resolve()).info
 
 
-def thumbnail(source: str | Path, *, at: float = 0, width: int = 320) -> bytes:
+def probe_music(source: str | Path) -> float:
+    """Return the duration of the first audio track in a local file."""
+    path = Path(source).resolve()
+    if not path.is_file():
+        raise ClipFitError("Choose a music file on this computer.")
+    try:
+        raw = _read_tool("ffprobe", [*_MUSIC_INPUT, "-select_streams", "a:0",
+                                     "-show_entries", "stream=duration:format=duration",
+                                     "-of", "json", "-i", str(path)], 45)
+        meta = json.loads(raw)
+        seconds = meta["streams"][0].get("duration")
+        if seconds in (None, "N/A", "0.000000"):
+            seconds = meta["format"]["duration"]
+        length = float(seconds)
+        if not math.isfinite(length) or length <= 0:
+            raise ValueError
+        return length
+    except (ClipFitError, KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ClipFitError("Could not read this music file. Try MP3, WAV, M4A, AAC, FLAC or OGG.") from exc
+
+
+def _shape_filter(aspect: str, fit: str, edge: int, *, preview: bool = False) -> str:
+    """Use the same composition for the timeline, quality sample and final file."""
+    if fit not in ("fit", "fill"):
+        raise ClipFitError("Choose Fit or Fill for the frame.")
+    if aspect == "original":
+        if preview:
+            return f"scale={edge}:{edge}:force_original_aspect_ratio=decrease"
+        return (f"scale=w='min(iw,{edge})':h='min(ih,{edge})':"
+                "force_original_aspect_ratio=decrease:force_divisible_by=2")
+    if aspect not in _SHAPES:
+        raise ClipFitError("Choose a supported video shape.")
+    x, y = _SHAPES[aspect]
+    # Even integer multiples keep the exact requested shape in 4:2:0.
+    factor = edge // max(x, y)
+    if not preview:
+        factor = min(factor, 1920 // x if x > y else 1080 // x)
+    factor = max(2, factor // 2 * 2)
+    w, h = x * factor, y * factor
+    if fit == "fill":
+        # Crop before scaling so even an extremely wide input remains bounded.
+        # The crop filter centers its window by default. Account for non-square pixels.
+        return (f"crop=w='max(2,2*floor(min(iw,ih*{x}/({y}*sar))/2))':"
+                f"h='max(2,2*floor(min(ih,iw*sar*{y}/{x})/2))',scale={w}:{h},setsar=1")
+    return (f"scale=w='max(2,2*floor(min({w},{h}*dar)/2))':"
+            f"h='max(2,2*floor(min({h},{w}/dar)/2))',setsar=1,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black")
+
+
+def thumbnail(source: str | Path, *, at: float = 0, width: int = 320,
+              aspect: str = "original", fit: str = "fit") -> bytes:
     path = Path(source).resolve()
     stream = _inspect(path)
     if not math.isfinite(at) or at < 0 or not 1 <= width <= 2048:
@@ -145,7 +198,7 @@ def thumbnail(source: str | Path, *, at: float = 0, width: int = 320) -> bytes:
     # even if no frame begins in the remaining fraction of a second.
     sample = "fps=1000:start_time=0:round=up:eof_action=pass"
     # Cap both dimensions to avoid a huge allocation on an unusually tall video.
-    scale = f"scale={width}:{width}:force_original_aspect_ratio=decrease"
+    scale = _shape_filter(aspect, fit, width, preview=True)
     data = _read_tool("ffmpeg", ["-nostdin", *_INPUT, "-ss", f"{at:.6f}", "-noaccurate_seek", "-i", str(path),
                                   "-map", f"0:{stream.video}", "-frames:v", "1", "-vf", f"{sample},{scale}",
                                   "-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"], 30)
@@ -211,13 +264,179 @@ def _publish(staged: Path, destination: Path, overwrite: bool) -> None:
         os.link(staged, destination)
 
 
+@dataclass(frozen=True)
+class _Sound:
+    path: Path
+    start: float
+    duration: float             # Seconds on the project timeline after speed adjustment.
+    offset: float
+    volume: float
+    speed: float = 1.
+    fade: float = 0.
+    stream: str = "a:0"
+    fade_out_at: float = 0.
+
+
+def _control(value, low, high):
+    if not isinstance(value, (int, float)) or not math.isfinite(value) or not low <= value <= high:
+        raise ClipFitError("Check the audio position, trim, speed and volume.")
+    return float(value)
+
+
+def _track_paths(songs, destination):
+    """Do not let any imported audio or layer media become the export destination."""
+    for row in songs or ():
+        if not isinstance(row, dict) or not isinstance(row.get("music"), (Path, str)):
+            raise ClipFitError("Choose a music file for each track.")
+        if destination.exists():
+            path = Path(row["music"]).resolve()
+            if path.exists() and path.samefile(destination):
+                raise ClipFitError("Save to a new file, separate from your media.")
+
+
+def _sounds(rows, duration, cancel):
+    lengths = {}
+    for row in rows:
+        _check_cancel(cancel)
+        if not isinstance(row, dict) or not isinstance(row.get("music"), (str, Path)):
+            raise ClipFitError("Choose a music file for each track.")
+        volume = _control(row.get("music_volume", 1.), 0., 2.)
+        position = _control(row.get("music_offset", 0.), 0., math.inf)
+        if not volume or position >= duration:
+            continue
+        source = Path(row["music"]).resolve()
+        start = _control(row.get("music_start", 0.), 0., math.inf)
+        speed = _control(row.get("speed", 1.), .5, 2.)
+        fade = _control(row.get("fade", 0.), 0., math.inf)
+        stream = row.get("stream_index")
+        if stream is not None and (type(stream) is not int or stream < 0):
+            raise ClipFitError("Choose an audio stream.")
+        # Overlay videos can have embedded sound shorter than their picture.
+        # Their streams and video trim have already been checked by the compositor.
+        if row.get("video_audio") and row.get("music_end") is not None:
+            stop = _control(row["music_end"], start, math.inf)
+        else:
+            if source not in lengths:
+                lengths[source] = probe_music(source)
+            length = lengths[source]
+            stop = min(length, _control(row["music_end"], start, length+.001)) if row.get("music_end") is not None else length
+        if stop <= start:
+            raise ClipFitError("Choose a music start and end within the song.")
+        length = (stop-start)/speed
+        yield _Sound(source, start, min(length, duration-position), position, volume,
+                     speed, min(fade, length/2), "a:0" if stream is None else str(stream),
+                     length-min(fade, length/2))
+
+
+_STEREO = "aformat=sample_fmts=fltp:channel_layouts=stereo"
+
+
+def _mix_graph(sounds, duration, *, camera=None, gain=1., origin=0., stem=False):
+    inputs, filters, labels = [], [], []
+    if camera is not None:
+        filters.append(f"[0:{camera}]aresample=48000:async=1:first_pts=0,{_STEREO},"
+                       f"volume={gain:.6f}[camera]")
+        labels.append("[camera]")
+    for i, sound in enumerate(sounds, 0 if stem else 1):
+        length = sound.duration
+        inputs.extend([*_MUSIC_INPUT, "-ss", f"{sound.start:.6f}", "-t", f"{length*sound.speed:.6f}",
+                       "-threads", "1", "-vn", "-i", str(sound.path)])
+        chain = (f"[{i}:{sound.stream}]asetpts=PTS-STARTPTS,aresample=48000,{_STEREO},"
+                 f"volume={sound.volume:.6f}")
+        if sound.speed != 1:
+            chain += f",atempo={sound.speed:.6f}"
+        if sound.fade:
+            # Place fades in output seconds. A preview may end before fade-out.
+            chain += (f",afade=t=in:st=0:d={sound.fade:.6f},"
+                      f"afade=t=out:st={sound.fade_out_at:.6f}:d={sound.fade:.6f}")
+        filters.append(chain+f",atrim=duration={length:.6f}[song{i}]")
+        delay = sound.offset-origin
+        if delay >= 1/48000:
+            # Stream a silent lead-in instead of holding delayed samples in memory.
+            filters.append(f"anullsrc=r=48000:cl=stereo:d={delay:.6f},{_STEREO}[lead{i}]")
+            filters.append(f"[lead{i}][song{i}]concat=n=2:v=0:a=1[placed{i}]")
+            labels.append(f"[placed{i}]")
+        else:
+            labels.append(f"[song{i}]")
+    mix = "".join(labels)
+    if len(labels) > 1:
+        mix += f"amix=inputs={len(labels)}:duration=longest:normalize=0,"
+    if not stem:
+        # Do not change gain when a song ends, or clip before summing every source.
+        mix += "alimiter=limit=0.97:level=0:latency=1,"
+    mix += f"apad=whole_dur={duration:.6f},atrim=duration={duration:.6f}[sound]"
+    return inputs, ["-filter_complex_threads", "2", "-filter_complex", ";".join([*filters, mix]), "-map", "[sound]"]
+
+
+def _reduce_tracks(sounds, work, cancel):
+    """Bound active decoders and Windows command length by mixing in batches."""
+    generation = 0
+    while len(sounds) > 20 or sum(len(str(s.path))+700 for s in sounds) > 21000:
+        merged = []
+        # Neighboring time ranges minimize temporary silence in each batch.
+        sources = iter(sorted(sounds, key=lambda s: s.offset))
+        sound = next(sources, None)
+        while sound is not None:
+            _check_cancel(cancel)
+            batch = [sound]
+            size = len(str(sound.path))+700
+            sound = next(sources, None)
+            while sound and len(batch)<20 and size+len(str(sound.path))+700 <= 21000:
+                batch.append(sound)
+                size += len(str(sound.path))+700
+                sound = next(sources, None)
+            if len(batch)==1:
+                merged.extend(batch)
+                continue
+            origin = batch[0].offset
+            length = max(s.offset+s.duration for s in batch)-origin
+            target = work / f"audio-{generation}-{len(merged)}.mka"
+            inputs, graph = _mix_graph(batch, length, origin=origin, stem=True)
+            _run([*inputs, *graph, "-c:a", "pcm_f32le", str(target)], work, length, lambda _: None, cancel)
+            merged.append(_Sound(target, 0., length, origin, 1.))
+        if len(merged) >= len(sounds):
+            raise ClipFitError("The audio paths are too long. Move the files to a shorter folder path.")
+        sounds = merged
+        generation += 1
+    return sounds
+
+
+def _audio_plan(details: _Source, duration: float, music: Path | None,
+                music_start: float, music_end: float | None,
+                music_volume: float, original_volume: float,
+                music_offset: float = 0, songs=None, *, work=None,
+                cancel=None) -> tuple[list[str], list[str]]:
+    """Mix arbitrary overlapping tracks in project seconds, including legacy music."""
+    _control(original_volume, 0., 2.)
+    _control(music_volume, 0., 2.)
+    _control(music_offset, 0., math.inf)
+    rows = list(songs or ())
+    if music is not None:
+        rows.insert(0, dict(music=music, music_start=music_start, music_end=music_end,
+                            music_volume=music_volume, music_offset=music_offset))
+    sounds = list(_sounds(rows, duration, cancel))
+    camera = details.audio if original_volume else None
+    if not sounds and camera is None:
+        return [], []
+    if not sounds and original_volume == 1:
+        return [], ["-map", f"0:{camera}"]
+    if work is not None:
+        sounds = _reduce_tracks(sounds, work, cancel)
+    return _mix_graph(sounds, duration, camera=camera, gain=original_volume)
+
+
 def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
            start: float = 0, end: float | None = None,
+           aspect: str = "original", fit: str = "fit",
+           music: str | Path | None = None, music_start: float = 0,
+           music_end: float | None = None, music_volume: float = 1.0,
+           original_volume: float = 1.0, music_offset: float = 0, songs=None,
            progress: Callable[[float], None] | None = None,
            cancel: threading.Event | None = None, overwrite: bool = False) -> EncodeResult:
     """Export an H.264 MP4 within max_bytes. progress receives values from 0 to 1."""
     _check_cancel(cancel)
     path = Path(source).resolve()
+    track = Path(music).resolve() if music is not None else None
     # Resolve the directory only. Replacing a destination symlink must never
     # overwrite an unrelated file at its target.
     requested = Path(destination)
@@ -226,6 +445,10 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
         raise ClipFitError("Select an MP4 file in an existing output folder.")
     if dest.is_symlink() or (dest.exists() and path.exists() and dest.samefile(path)):
         raise ClipFitError("Save to a new file, separate from your original video.")
+    if track is not None and dest.exists() and track.exists() and dest.samefile(track):
+        raise ClipFitError("Save to a new file, separate from your music.")
+    songs = list(songs or ())
+    _track_paths(songs, dest)
     if os.path.lexists(dest) and (not overwrite or not dest.is_file()):
         raise ClipFitError("The output already exists. Choose a different file name.")
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0:
@@ -239,9 +462,6 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
     duration = min(info.duration, end) - start
     if duration <= 0:
         raise ClipFitError("Select a longer clip.")
-    budget = int((max_bytes * 0.96 - 2048) * 8 / duration)
-    audio_rate = min(128000, max(24000, int(budget * 0.15))) if info.has_audio else 0
-    video_rate = min(50_000_000, budget - audio_rate)
     last_value = -1.0
 
     def report(value: float):
@@ -255,7 +475,14 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
         with tempfile.TemporaryDirectory(prefix=".clipfit-", dir=dest.parent) as temp:
             work = Path(temp)
             staged = work / "encoded.mp4"
-            if details.copy_compatible and start == 0 and end >= info.duration and info.size_bytes <= max_bytes:
+            extra_inputs, audio_map = _audio_plan(details, duration, track, music_start, music_end,
+                                                  music_volume, original_volume, music_offset, songs,
+                                                  work=work, cancel=cancel)
+            budget = int((max_bytes * 0.96 - 2048) * 8 / duration)
+            audio_rate = min(128000, max(24000, int(budget * 0.15))) if audio_map else 0
+            video_rate = min(50_000_000, budget - audio_rate)
+            if (details.copy_compatible and start == 0 and end >= info.duration and info.size_bytes <= max_bytes
+                    and aspect == "original" and fit in ("fit", "fill") and not extra_inputs and original_volume == 1):
                 with path.open("rb") as src, staged.open("wb") as out:
                     copied = 0
                     while chunk := src.read(1024 * 1024):
@@ -279,24 +506,30 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
                 # Reduce dimensions when there are too few bits to represent
                 # all source pixels. Preserve portrait/landscape orientation.
                 edge = min(1920, max(320, int(math.sqrt(video_rate / 0.85))))
-                vf = (f"scale=w='min(iw,{edge})':h='min(ih,{edge})':"
-                      "force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p")
-                common = [*_INPUT, "-ss", f"{start:.6f}", "-i", str(path),
-                          "-t", f"{duration:.6f}", "-map", f"0:{details.video}", "-vf", vf,
+                vf = _shape_filter(aspect, fit, edge) + ",format=yuv420p"
+                video_input = [*_INPUT, "-ss", f"{start:.6f}", "-i", str(path)]
+                common = ["-t", f"{duration:.6f}", "-map", f"0:{details.video}", "-vf", vf,
                           "-c:v", "libx264", "-threads", "4", "-preset", "fast",
                           "-b:v", str(video_rate), "-passlogfile", "clipfit-pass",
                           "-map_metadata", "-1", "-map_chapters", "-1"]
                 base = 1 - 0.15 ** attempt
                 span = 0.85 * (1 - base)
-                _run([*common, "-an", "-pass", "1", "-f", "null", os.devnull],
+                _run([*video_input, *common, "-an", "-pass", "1", "-f", "null", os.devnull],
                      work, duration, lambda f: report(base + span * 0.30 * f), cancel)
-                audio = (["-map", f"0:{details.audio}", "-c:a", "aac", "-ac", "2",
-                          "-b:a", str(audio_rate)] if info.has_audio else ["-an"])
-                _run([*common, *audio, "-pass", "2", "-movflags", "+faststart", str(staged)],
+                audio = ([*audio_map, "-c:a", "aac", "-ac", "2",
+                          "-b:a", str(audio_rate)] if audio_map else ["-an"])
+                _run([*video_input, *extra_inputs, *common, *audio,
+                      "-pass", "2", "-movflags", "+faststart", str(staged)],
                      work, duration, lambda f: report(base + span * (0.30 + 0.70 * f)), cancel)
                 size = staged.stat().st_size
                 if 0 < size <= max_bytes:
                     verified = _inspect(staged).info
+                    if verified.has_audio != bool(audio_map):
+                        raise ClipFitError("Could not save the selected audio. Check the clip and music times.")
+                    if aspect != "original":
+                        x, y = _SHAPES[aspect]
+                        if verified.width * y != verified.height * x:
+                            raise ClipFitError("Could not save the chosen video shape.")
                     if abs(verified.duration - duration) > max(0.5, duration * 0.01):
                         raise ClipFitError("The exported duration did not match the selected clip.")
                     _check_cancel(cancel)

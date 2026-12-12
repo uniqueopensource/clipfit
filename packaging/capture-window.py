@@ -8,6 +8,29 @@ import time
 import zlib
 
 
+def has_preview(pixels, width):
+    """Detect the sunset in the central preview, excluding sidebar thumbnails."""
+    sun = mountain = 0
+    for y in range(110, 455, 4):
+        for x in range(350, 1060, 4):
+            pos = (y * width + x) * 4
+            b, g, r = pixels[pos:pos + 3]
+            sun += r > 220 and g > 160 and b < 210
+            mountain += b > 120 and b - r > 25 and b - g > 25
+    return sun >= 25 and mountain >= 75
+
+
+def has_panel(pixels, width, left, right):
+    """Check for visible panel backgrounds without targeting specific buttons."""
+    bright = total = 0
+    for y in range(105, 445, 8):
+        for x in range(left, right, 8):
+            pos = (y * width + x) * 4
+            bright += min(pixels[pos:pos + 3]) > 220
+            total += 1
+    return bright * 5 > total
+
+
 def main(window, output):
     user = ctypes.WinDLL("user32", use_last_error=True)
     gdi = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -32,10 +55,13 @@ def main(window, output):
     select = native(gdi, "SelectObject", handle, handle, handle)
     delete = native(gdi, "DeleteObject", flag, handle)
     print_window = native(user, "PrintWindow", flag, handle, handle, uint)
+    bounds = native(user, "GetWindowRect", flag, handle, ctypes.POINTER(wintypes.RECT))
+    flush = native(gdi, "GdiFlush", flag)
     set_position = native(user, "SetWindowPos", flag, handle, handle, integer,
                           integer, integer, integer, uint)
     native(user, "SetProcessDPIAware", flag)()
     width, height = 1366, 768
+    display_width = native(user, "GetSystemMetrics", integer, integer)(0)
     if not set_position(window, 0, 0, 0, width, height, 0x0014):
         raise ctypes.WinError(ctypes.get_last_error())
     screen = get_dc(None)
@@ -47,47 +73,50 @@ def main(window, output):
     if not (screen and dc and bitmap and bits):
         raise OSError("Windows could not allocate the native capture surface")
     old = select(dc, bitmap)
+    def snapshot():
+        if not print_window(window, dc, 2):
+            return None
+        flush()
+        return ctypes.string_at(bits, width * height * 4)
+
     try:
-        for _ in range(45):
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
             time.sleep(.5)
-            if not print_window(window, dc, 2):
+            rect = wintypes.RECT()
+            if not bounds(window, ctypes.byref(rect)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if rect.right - rect.left != width or rect.bottom - rect.top != height:
+                if not set_position(window, 0, 0, 0, width, height, 0x0014):
+                    raise ctypes.WinError(ctypes.get_last_error())
                 continue
-            native(gdi, "GdiFlush", flag)()
-            pixels = ctypes.string_at(bits, width * height * 4)
-            # Require the warm sunset, violet mountains and the far card.
-            # Reject unloaded previews and partially clipped windows.
-            sun = mountain = card = 0
-            for y in range(180, 450, 4):
-                for x in range(40, 700, 4):
-                    at = (y * width + x) * 4
-                    b, g, r = pixels[at:at+3]
-                    sun += r > 220 and g > 160 and b < 210
-                    mountain += b > 120 and b-r > 25 and b-g > 25
-                at = (y * width + width - 75) * 4
-                card += min(pixels[at:at+3]) > 230
-            if min(sun, mountain, card) >= 25:
-                # A 1024-wide desktop can leave off-screen widgets unpainted.
-                # Bring the right half into view and read those same pixels
-                # from the unchanged window. Keep the original coordinates.
-                display_width = native(user, "GetSystemMetrics", integer, integer)(0)
-                if display_width < width:
-                    if not set_position(window, 0, display_width-width, 0, width, height, 0x0014):
-                        raise ctypes.WinError(ctypes.get_last_error())
-                    time.sleep(.8)
-                    if not print_window(window, dc, 2):
-                        raise RuntimeError("Could not capture right side of native window.")
-                    native(gdi, "GdiFlush", flag)()
-                    right = ctypes.string_at(bits, width * height * 4)
-                    row = width * 4
-                    mid = row // 2
-                    pixels = b"".join(pixels[i:i+mid] + right[i+mid:i+row] for i in range(0, len(pixels), row))
-                for x, y in [(1110, 48), (1100, 223), (1100, 275)]:
-                    pos = (y * width + x) * 4
-                    if min(pixels[pos:pos+3]) < 225:
-                        raise RuntimeError("Incomplete native rendering on the right side of the window.")
-                break
+            pixels = snapshot()
+            if pixels is None or not has_preview(pixels, width):
+                continue
+            # Wait until outstanding thumbnail and timeline updates have landed.
+            time.sleep(1.)
+            pixels = snapshot()
+            if pixels is None or not has_preview(pixels, width):
+                continue
+            if display_width < width:
+                # Move the exact same window, preserving its size, contents
+                # and all pixel coordinates. This exposes the off-screen
+                # inspector to the 1024-wide desktop used by hosted runners.
+                if not set_position(window, 0, display_width-width, 0, width, height, 0x0014):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                time.sleep(.8)
+                right = snapshot()
+                if right is None:
+                    raise RuntimeError("Could not capture right side of native window.")
+                row = width * 4
+                mid = row // 2
+                pixels = b"".join(pixels[i:i+mid] + right[i+mid:i+row] for i in range(0, len(pixels), row))
+            if not (has_panel(pixels, width, 30, 300) and
+                    has_panel(pixels, width, 1120, 1330) and has_preview(pixels, width)):
+                raise RuntimeError("The editor panels or preview did not render fully.")
+            break
         else:
-            raise RuntimeError("The native screenshot had no recognizable sample video preview.")
+            raise RuntimeError("The editor did not render the 1366x768 example within 40 seconds.")
     finally:
         select(dc, old)
         delete(bitmap)

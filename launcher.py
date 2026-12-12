@@ -13,9 +13,12 @@ def run() -> int:
         encoded = encode(source, destination, cap)
         return int(not (0 < encoded.size_bytes <= cap and probe(destination).duration > 0
                         and thumbnail(destination, width=64).startswith(b"\x89PNG")))
-    from clipfit.ui import main
+    from clipfit.studio import main
 
-    main(sys.argv[1] if len(sys.argv) == 2 else None)
+    if len(sys.argv)==3 and sys.argv[1]=="--example":
+        main(sys.argv[2],example=True)
+    else:
+        main(sys.argv[1] if len(sys.argv)==2 else None)
     return 0
 
 
