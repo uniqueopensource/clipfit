@@ -1,18 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="tile" x2=".8" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#7776ee"/><stop offset=".43" stop-color="#5654bd"/><stop offset="1" stop-color="#292664"/>
-    </linearGradient>
-    <linearGradient id="play" x1="0" x2="1" y1="0" y2=".85" gradientUnits="objectBoundingBox">
-      <stop stop-color="#fff"/><stop offset="1" stop-color="#e4e8ff"/>
+    <linearGradient id="tile" x1="0" x2=".83" y1="0" y2="1">
+      <stop stop-color="#7166df"/><stop offset=".48" stop-color="#5245b1"/><stop offset="1" stop-color="#29245f"/>
     </linearGradient>
   </defs>
-  <rect x="12" y="12" width="488" height="488" rx="114" fill="url(#tile)"/>
-  <rect x="13.5" y="13.5" width="485" height="485" rx="113" fill="none" stroke="#b5b4ff" stroke-opacity=".38" stroke-width="3"/>
-  <path d="M150 132h-25a29 29 0 0 0-29 29v190a29 29 0 0 0 29 29h25M362 132h25a29 29 0 0 1 29 29v190a29 29 0 0 1-29 29h-25"
-    fill="none" stroke="#c8ccff" stroke-width="24" stroke-linecap="round"/>
-  <path d="M198 184c0-15 15-23 27-15l104 69c12 8 12 24 0 32l-104 72c-12 8-27 0-27-15z"
-    fill="#232160" opacity=".22" transform="translate(0 7)"/>
-  <path d="M198 184c0-15 15-23 27-15l104 69c12 8 12 24 0 32l-104 72c-12 8-27 0-27-15z"
-    fill="url(#play)"/>
+  <rect x="12" y="12" width="488" height="488" rx="111" fill="url(#tile)"/>
+  <rect x="13.5" y="13.5" width="485" height="485" rx="110" fill="none" stroke="#c1bfff" stroke-opacity=".34" stroke-width="3"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M132 394v18m0-9h248m0-9v18" stroke="#b7acff" stroke-opacity=".72" stroke-width="9"/>
+  </g>
+  <path d="M165 189l95 59 154 91q7 4 4 8-2 3-13 1l-32-6q-20-4-42-16L246 277l-101-65Z" fill="#d1ceff"/>
+  <circle cx="134" cy="166" r="45" fill="none" stroke="#e8e4ff" stroke-width="25"/>
+  <path d="M146 277l97-63 117-66q21-11 43-13l18-1q7-1 2 6l-31 30q-12 12-28 21l-103 60-99 50Z" fill="white" transform="translate(0 14)"/>
+  <circle cx="134" cy="326" r="45" fill="none" stroke="#fff" stroke-width="25"/>
+  <circle cx="245" cy="245" r="8.5" fill="#5547a8"/>
 </svg>

@@ -54,17 +54,18 @@ def main(window, output):
                 continue
             native(gdi, "GdiFlush", flag)()
             pixels = ctypes.string_at(bits, width * height * 4)
-            # The real synthetic source has saturated reds, greens and blues. A blank
-            # or unloaded window (including the purple empty drop zone) cannot pass.
-            colors = [0, 0, 0]
-            for y in range(140, 500, 4):
+            # Require the warm sunset, violet mountains and the far card.
+            # Reject unloaded previews and partially clipped windows.
+            sun = mountain = card = 0
+            for y in range(180, 450, 4):
                 for x in range(40, 700, 4):
                     at = (y * width + x) * 4
-                    b, g, r = pixels[at:at + 3]
-                    for j, (a, c, d) in enumerate(((r, g, b), (g, r, b), (b, r, g))):
-                        if a > 135 and a - max(c, d) > 80:
-                            colors[j] += 1
-            if min(colors) >= 25:
+                    b, g, r = pixels[at:at+3]
+                    sun += r > 220 and g > 160 and b < 210
+                    mountain += b > 120 and b-r > 25 and b-g > 25
+                at = (y * width + width - 75) * 4
+                card += min(pixels[at:at+3]) > 230
+            if min(sun, mountain, card) >= 25:
                 break
         else:
             raise RuntimeError("The native screenshot had no recognizable sample video preview.")

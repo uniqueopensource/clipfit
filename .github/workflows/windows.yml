@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: 'Publish verified files as a private repository release'
+        required: false
+        default: false
+        type: boolean
       version:
         description: 'Store version (last field must be zero)'
         required: true
@@ -81,3 +86,43 @@ jobs:
           path: artifacts/
           retention-days: 30
           if-no-files-found: error
+  release:
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release ClipFit Free 1.0.0')))
+    runs-on: ubuntu-24.04
+    needs: windows
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClipFit-Free-windows-x64
+          path: artifacts
+      - name: Publish verified Windows files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+          VERSION: ${{ inputs.version || '1.0.0.0' }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view --json visibility --jq .visibility)" = PRIVATE
+          tag="v${VERSION%.0}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists."
+            exit 1
+          fi
+          # Avoid accidentally publishing a tag created earlier for another revision.
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag $tag already exists."
+            exit 1
+          fi
+          cd artifacts
+          sha256sum --check *.sha256
+          files=("ClipFit-Free-$VERSION-x64-store.msix" "ClipFit-Free-$VERSION-win-x64.zip" ClipFit-Free-Windows.png *.sha256)
+          cp ../packaging/assets/StoreListingLogo.png ClipFit-Free-Logo.png
+          files+=(ClipFit-Free-Logo.png)
+          for file in "${files[@]}"; do test -s "$file"; done
+          gh release create "$tag" "${files[@]}" --target "$RELEASE_SHA" --title "ClipFit Free $VERSION" --notes "Windows x64 package, portable application, listing artwork, and checksums from the verified Windows build."

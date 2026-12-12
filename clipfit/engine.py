@@ -139,11 +139,15 @@ def thumbnail(source: str | Path, *, at: float = 0, width: int = 320) -> bytes:
     stream = _inspect(path)
     if not math.isfinite(at) or at < 0 or not 1 <= width <= 2048:
         raise ClipFitError("Choose a valid preview time and size.")
-    at = min(at, max(0, stream.info.duration - 0.05))
+    at = min(at, max(0, stream.info.duration - 0.001))
+    # Keep the preceding keyframe and decode through the seek point. Sampling
+    # at time zero on the shifted timeline returns the frame visible there,
+    # even if no frame begins in the remaining fraction of a second.
+    sample = "fps=1000:start_time=0:round=up:eof_action=pass"
     # Cap both dimensions to avoid a huge allocation on an unusually tall video.
     scale = f"scale={width}:{width}:force_original_aspect_ratio=decrease"
-    data = _read_tool("ffmpeg", ["-nostdin", *_INPUT, "-ss", str(at), "-i", str(path),
-                                  "-map", f"0:{stream.video}", "-frames:v", "1", "-vf", scale,
+    data = _read_tool("ffmpeg", ["-nostdin", *_INPUT, "-ss", f"{at:.6f}", "-noaccurate_seek", "-i", str(path),
+                                  "-map", f"0:{stream.video}", "-frames:v", "1", "-vf", f"{sample},{scale}",
                                   "-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"], 30)
     if not data:
         raise ClipFitError("No preview is available at this time.")

@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import engine
+from .timeline import TrimTimeline, stamp
 
 BG = "#f4f5fa"
 PAPER = "#ffffff"
@@ -21,13 +22,6 @@ MUTED = "#575e75"
 BORDER = "#d6d9e5"
 ACCENT = "#514dcc"
 DARK = "#25263f"
-
-
-def stamp(seconds):
-    minutes, remainder = divmod(round(max(0, seconds) * 1000), 60000)
-    whole, millis = divmod(remainder, 1000)
-    result = f"{minutes:02}:{whole:02}"
-    return f"{result}.{millis:03}".rstrip("0") if millis else result
 
 
 def seconds(value):
@@ -64,6 +58,8 @@ class ClipFitApp:
         self.photo = self.cancel = None
         self.busy = self.closing = False
         self.generation = 0
+        self.frame_request = self.frame_running = None
+        self.frame_shown = None
         self.events = queue.SimpleQueue()
         self.preview_dirs = []
         self.limit = tk.StringVar(value="10")
@@ -71,7 +67,9 @@ class ClipFitApp:
         self.end = tk.StringVar()
         self.root.title("ClipFit Free")
         root.configure(bg=BG)
-        root.geometry("850x610")
+        root.geometry(f"880x{min(716, max(560, root.winfo_screenheight()-96))}")
+        root.maxsize(8192, 8192)
+        self.resize_job = None
         root.minsize(710, 560)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._styles()
@@ -141,9 +139,9 @@ class ClipFitApp:
         label(top, "Your video", 14, bold=True).pack(side="left")
         self.browse = ttk.Button(top, text="Browse…", command=self.choose, style="Light.TButton")
         self.browse.pack(side="right")
-        self.canvas = tk.Canvas(card, bg=DARK, height=140, width=200, highlightthickness=0, cursor="hand2")
+        self.canvas = tk.Canvas(card, bg=DARK, height=95, width=200, highlightthickness=0, cursor="hand2")
         self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Configure>", lambda _: self.draw())
+        self.canvas.bind("<Configure>", self.resize_preview)
         self.canvas.bind("<Button-1>", lambda _: self.choose())
         self.can_drop = False
         try:
@@ -156,7 +154,19 @@ class ClipFitApp:
         self.file_label.pack(fill="x", pady=(10, 0))
         self.file_details = label(card, "MP4, MOV, MKV and more", 9, MUTED)
         self.file_details.pack(fill="x")
-        label(card, "Trim video", 11, bold=True).pack(fill="x", pady=(14, 5))
+        trim = tk.Frame(card, bg=PAPER)
+        trim.pack(fill="x", pady=(8, 4))
+        label(trim, "Trim timeline", 11, bold=True).pack(side="left")
+        self.reset = ttk.Button(trim, text="Reset trim", width=9, command=self.reset_trim, style="White.TButton")
+        self.reset.pack(side="right")
+        self.timeline = TrimTimeline(card, self.trim_to, self.request_frame)
+        self.timeline.pack(fill="x")
+        self.timeline_hint = label(card, "Drag the ends to trim. Click the ruler to preview.", 9, MUTED)
+        self.timeline_hint.pack(fill="x", pady=(2, 3))
+        self.timeline.bind("<FocusIn>", lambda _: self.timeline_hint.configure(
+            text="← → seek   ·   Shift for 1s   ·   I sets start   ·   O sets end"))
+        self.timeline.bind("<FocusOut>", lambda _: self.timeline_hint.configure(
+            text="Drag the ends to trim. Click the ruler to preview."))
         form = tk.Frame(card, bg=PAPER)
         form.pack(fill="x")
         form.columnconfigure((0, 1), weight=1, uniform="trim")
@@ -166,6 +176,8 @@ class ClipFitApp:
             entry = ttk.Entry(form, textvariable=var, width=8, font=("Segoe UI", 10))
             entry.grid(row=1, column=col, sticky="ew", padx=(0, 7) if col == 0 else (7, 0))
             self.trim_entries.append(entry)
+            entry.bind("<FocusOut>", lambda _, v=var: self.seek_input(v))
+            entry.bind("<Return>", lambda _, v=var: self.seek_input(v))
 
     def _settings_card(self, card):
         label(card, "Export settings", 14, bold=True).pack(fill="x", pady=(2, 15))
@@ -186,10 +198,13 @@ class ClipFitApp:
         tk.Frame(card, bg=BORDER, height=1).pack(fill="x", pady=(3, 9))
         label(card, "Output format", 9, MUTED).pack(fill="x")
         label(card, "MP4 video", 11, bold=True).pack(fill="x", pady=(1, 9))
-        self.estimate = label(card, "Choose a video to see the export estimate.", 10, MUTED, wraplength=260)
+        self.estimate = label(card, "Choose a video to see the estimate.", 10, MUTED, wraplength=260)
         self.estimate.pack(fill="x")
         self.preview = ttk.Button(card, text="Preview quality", style="Light.TButton", command=lambda: self.run(True))
         self.preview.pack(anchor="w", pady=(9, 0))
+        label(card, "Plays up to 5 seconds in your video player.", 9, MUTED,
+              wraplength=260).pack(anchor="w", pady=(6, 0))
+        label(card, "Processed on this PC", 9, MUTED).pack(side="bottom", anchor="w")
 
     def _actions(self):
         frame = tk.Frame(self.root, bg=BG)
@@ -213,11 +228,26 @@ class ClipFitApp:
             divisor = max(1, math.ceil(h / max(1, 2*y)), math.ceil(w / max(1, 2*x)))
             self.visible_photo = self.photo if divisor == 1 else self.photo.subsample(divisor)
             cv.create_image(x, y, image=self.visible_photo)
+        if self.info:
+            if not self.photo:
+                cv.create_text(x, y, text="Loading frame…" if self.frame_running else "Frame unavailable",
+                               fill="white", font=("Segoe UI", 10))
+            if self.frame_request:
+                time_text = stamp(self.frame_request[-1])
+                seeking = self.frame_request != self.frame_shown
+                tag = cv.create_text(12, 2*y-10, anchor="sw", text=("Seeking  " if seeking else "") + time_text,
+                                     fill="white", font=("Segoe UI", 9, "bold"))
+                a,b,c,d = cv.bbox(tag)
+                bg = cv.create_rectangle(a-5,b-3,c+5,d+3, fill="#1c1e32", outline="")
+                cv.tag_lower(bg, tag)
             return
         cv.create_rectangle(9, 9, 2*x-9, 2*y-9, outline="#595a79", dash=(4, 5))
+        title = "Drop a video here" if self.can_drop else "Choose a video"
+        if y < 56:
+            cv.create_text(x, y, text=title, fill="white", font=("Segoe UI", 12, "bold"))
+            return
         cv.create_oval(x-20, y-38, x+20, y+2, fill="#454466", width=0)
         cv.create_polygon(x-4,y-28,x-4,y-8,x+10,y-18, fill="#d7d5ff", width=0)
-        title = "Drop a video here" if self.can_drop else "Choose a video"
         cv.create_text(x,y+19,text=title,fill="white",font=("Segoe UI",12,"bold"))
         cv.create_text(x,y+40,text="or click to browse" if self.can_drop else "Click to browse files",
                        fill="#c2c3db",font=("Segoe UI",9))
@@ -245,6 +275,8 @@ class ClipFitApp:
         self.generation += 1
         number = self.generation
         self.info = self.photo = self.result = None
+        self.frame_request = self.frame_shown = None
+        self.timeline.set_clip(0.)
         self.source = path
         self.file_label.configure(text=path.name[:50])
         self.file_details.configure(text="Reading video…")
@@ -259,14 +291,72 @@ class ClipFitApp:
             try:
                 info = engine.probe(path)
                 self.events.put(("loaded", number, info))
-                try:
-                    image = engine.thumbnail(path, at=min(info.duration / 3, 1), width=320)
-                    self.events.put(("photo", number, image))
-                except Exception:
-                    pass
             except Exception as exc:
                 self.events.put(("load_error", number, str(exc)))
         threading.Thread(target=worker, daemon=True).start()
+
+    def reset_trim(self):
+        if self.info and not self.busy:
+            self.start.set("00:00")
+            self.end.set(stamp(self.info.duration))
+            self.timeline.seek(0.)
+
+    def trim_to(self, target, value):
+        (self.start if target == "start" else self.end).set(stamp(value))
+
+    def seek_input(self, variable):
+        if self.info and not self.busy:
+            try:
+                a, b = self.trim_times()
+            except ValueError:
+                return
+            self.timeline.seek(a if variable is self.start else b)
+
+    def resize_preview(self, _event):
+        self.draw()
+        if self.resize_job:
+            self.root.after_cancel(self.resize_job)
+        self.resize_job = self.root.after(180, self.refit_preview)
+
+    def refit_preview(self):
+        self.resize_job = None
+        if self.info and self.photo and not self.busy:
+            self.request_frame(self.timeline.head)
+
+    def request_frame(self, value):
+        if not self.info:
+            return
+        ratio = self.info.width / self.info.height
+        longest = min((self.canvas.winfo_width()-2) * max(1, 1/ratio),
+                      (self.canvas.winfo_height()-2) * max(1, ratio))
+        request = (self.generation, self.source, max(32, min(1280, int(longest))), round(value, 3))
+        self.frame_request = request
+        if request != self.frame_shown:
+            self.draw()
+        self.start_frame_worker()
+
+    def start_frame_worker(self):
+        request = self.frame_request
+        if self.frame_running or not request or request == self.frame_shown:
+            return
+        self.frame_running = request
+        def worker():
+            try:
+                data = engine.thumbnail(request[1], at=request[-1], width=request[2])
+            except Exception:
+                data = None
+            self.events.put(("frame", request, data))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def trim_times(self):
+        a = seconds(self.start.get())
+        text = self.end.get().strip()
+        b = seconds(text) if text else self.info.duration
+        if abs(b - self.info.duration) <= .001:
+            b = self.info.duration
+        if not 0 <= a < b <= self.info.duration:
+            raise ValueError
+        return a, b
 
     def settings(self):
         try:
@@ -279,13 +369,7 @@ class ClipFitApp:
         except (ValueError, OverflowError):
             raise ValueError("Enter a maximum size between 0.000001 and 100,000 MB.") from None
         try:
-            a = seconds(self.start.get())
-            end_text = self.end.get().strip()
-            b = seconds(end_text) if end_text else self.info.duration
-            if abs(b - self.info.duration) <= .001:
-                b = self.info.duration
-            if not 0 <= a < b <= self.info.duration:
-                raise ValueError
+            a, b = self.trim_times()
         except ValueError:
             raise ValueError("Enter a start and end within the video, in seconds or mm:ss.") from None
         return cap, a, b
@@ -298,7 +382,14 @@ class ClipFitApp:
             button.configure(style="Action.TButton" if self.limit.get().strip() == preset else "Light.TButton")
         for widget in self.trim_entries:
             widget.state(["!disabled"] if ready else ["disabled"])
-        text = "Choose a video to see the export estimate."
+        self.timeline.set_enabled(ready)
+        self.reset.state(["!disabled"] if ready else ["disabled"])
+        if self.info:
+            try:
+                self.timeline.set_selection(*self.trim_times())
+            except ValueError:
+                pass
+        text = "Choose a video to see the estimate."
         if self.info:
             try:
                 cap, a, b = self.settings()
@@ -386,19 +477,26 @@ class ClipFitApp:
             except queue.Empty:
                 break
             kind = msg[0]
-            if kind in ("photo", "load_error", "loaded"):
+            if kind == "frame":
+                _, request, data = msg
+                self.frame_running = None
+                if self.frame_request == request:
+                    self.frame_shown = request
+                    try:
+                        self.photo = tk.PhotoImage(data=data, format="png") if data else None
+                    except tk.TclError:
+                        self.photo = None
+                    self.draw()
+                self.start_frame_worker()
+            elif kind in ("load_error", "loaded"):
                 if msg[1] != self.generation:
                     continue
-                if kind == "photo":
-                    try:
-                        self.photo = tk.PhotoImage(data=msg[2], format="png")
-                        self.draw()
-                    except tk.TclError:
-                        pass
-                elif kind == "loaded":
+                if kind == "loaded":
                     self.info = msg[2]
+                    self.timeline.set_clip(self.info.duration)
                     self.end.set(stamp(self.info.duration))
                     self.file_details.configure(text=f"{self.info.width} × {self.info.height}   ·   {self.info.size_bytes/1e6:.2f} MB   ·   {stamp(self.info.duration)}")
+                    self.request_frame(0.)
                     self.status.configure(text="Ready to export.")
                     self.refresh()
                 else:

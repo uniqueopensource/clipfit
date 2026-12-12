@@ -6,7 +6,9 @@ Trim a video and export an MP4 under the file-size limit you choose. Processing 
 
 ## Description
 
-Choose a video, enter your upload limit in megabytes, and select where to save the new MP4. You can keep the whole clip or enter a start and end time. ClipFit Free checks the size of the finished file before reporting success.
+Choose a video, enter your upload limit in megabytes, and select where to save the new MP4. Keep the whole video or drag the timeline handles to trim it. Click the ruler to check a frame, or type exact start and end times. Choose 10, 25 or 50 MB or enter your own limit. Preview up to five seconds in your video player before exporting. ClipFit Free checks the size of the finished file before reporting success.
+
+Your video stays on your PC. No account or upload is required.
 
 A short clip has more room for detail than a long video at the same limit. If your export needs more detail, shorten the clip or increase the limit and try again.
 

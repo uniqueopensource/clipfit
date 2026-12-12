@@ -47,7 +47,9 @@ try {
     if (-not $test.WaitForExit(120000)) { Stop-Process -Id $test.Id -Force; throw 'Frozen engine test timed out.' }
     if ($test.ExitCode -ne 0 -or !(Test-Path $dst) -or (Get-Item $dst).Length -gt 150000) { throw 'Frozen engine export failed.' }
     & $ffmpeg -v error -xerror -i $dst -f null -
-    $gui = Start-Process "$app/ClipFit.exe" -ArgumentList "`"$src`"" -PassThru
+    $scene = Join-Path $testRoot 'Sunset on the lake.mp4'
+    & $ffmpeg -v error -i packaging/assets/Sample.png -vf "zoompan=z='1+on/3600':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=750:s=1280x720:fps=25" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -crf 12 $scene
+    $gui = Start-Process "$app/ClipFit.exe" -ArgumentList "`"$scene`"" -PassThru
     try {
         $until = (Get-Date).AddSeconds(45)
         do { Start-Sleep -Milliseconds 300; $gui.Refresh() }
