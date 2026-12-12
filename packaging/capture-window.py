@@ -66,6 +66,25 @@ def main(window, output):
                 at = (y * width + width - 75) * 4
                 card += min(pixels[at:at+3]) > 230
             if min(sun, mountain, card) >= 25:
+                # A 1024-wide desktop can leave off-screen widgets unpainted.
+                # Bring the right half into view and read those same pixels
+                # from the unchanged window. Keep the original coordinates.
+                display_width = native(user, "GetSystemMetrics", integer, integer)(0)
+                if display_width < width:
+                    if not set_position(window, 0, display_width-width, 0, width, height, 0x0014):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    time.sleep(.8)
+                    if not print_window(window, dc, 2):
+                        raise RuntimeError("Could not capture right side of native window.")
+                    native(gdi, "GdiFlush", flag)()
+                    right = ctypes.string_at(bits, width * height * 4)
+                    row = width * 4
+                    mid = row // 2
+                    pixels = b"".join(pixels[i:i+mid] + right[i+mid:i+row] for i in range(0, len(pixels), row))
+                for x, y in [(1110, 48), (1100, 223), (1100, 275)]:
+                    pos = (y * width + x) * 4
+                    if min(pixels[pos:pos+3]) < 225:
+                        raise RuntimeError("Incomplete native rendering on the right side of the window.")
                 break
         else:
             raise RuntimeError("The native screenshot had no recognizable sample video preview.")
