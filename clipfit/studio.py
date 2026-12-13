@@ -26,7 +26,8 @@ from .music import MusicDialog
 from .player import Player
 from .timeline import stamp
 from .tracks import Tracks
-from .ui import ACCENT, BG, BORDER, INK, MUTED, PAPER, ClipFitApp, label, open_video
+from .ui import ClipFitApp, label, open_video
+from .appearance import Appearance, MODES, colors
 
 
 def button(parent, text, command, style="White", **kwargs):
@@ -59,8 +60,9 @@ def prepare(sources, temp):
 class Studio:
     def __init__(self,root):
         self.root=root
+        self.colors=colors(root)
         root.title("ClipFit Free")
-        root.configure(bg=BG)
+        root.configure(bg=self.colors.BG)
         root.minsize(934,610)
         root.maxsize(8192,8192)
         root.geometry(f"{min(1320,max(934,root.winfo_screenwidth()-68))}x{min(824,max(610,root.winfo_screenheight()-94))}")
@@ -82,6 +84,7 @@ class Studio:
         self.limit=tk.StringVar(value='10')
         self.busy=self.closing=self.full=False
         self.locks=set()
+        self.unmuted_volume=1.
         self.display_image=self.request=self.rendered=None
         self.drawing=False
         self.last_snapshot=None
@@ -93,9 +96,9 @@ class Studio:
         ttk.Style(root).configure("TCombobox",padding=(5,5),arrowsize=13)
         style=ttk.Style(root)
         style.configure('Header.TCombobox',padding=(8,6),arrowsize=11,
-                        arrowcolor=ACCENT,bordercolor=BORDER,lightcolor=PAPER,darkcolor=PAPER)
-        style.map('Header.TCombobox',fieldbackground=[('readonly','#f4f4fc'),('!disabled',PAPER)],
-                  selectbackground=[('readonly','#f4f4fc')],selectforeground=[('readonly',INK)])
+                        arrowcolor=self.colors.ACCENT,bordercolor=self.colors.BORDER,lightcolor=self.colors.PAPER,darkcolor=self.colors.PAPER)
+        style.map('Header.TCombobox',fieldbackground=[('readonly','#f4f4fc'),('!disabled',self.colors.PAPER)],
+                  selectbackground=[('readonly','#f4f4fc')],selectforeground=[('readonly',self.colors.INK)])
         root.option_add("*TCombobox*Listbox.font",("Segoe UI",10))
         self._header()
         self._footer()
@@ -103,6 +106,8 @@ class Studio:
         self._workspace()
         self._bindings()
         self.sync()
+        self.appearance=Appearance(self)
+        self.theme_mode.set(self.appearance.mode)
         self.poll_id=root.after(18,self.poll)
 
     @property
@@ -114,7 +119,7 @@ class Studio:
         return project.LAYOUTS[self.layout.get()]
 
     def _header(self):
-        head=self.header=tk.Frame(self.root,bg=PAPER,padx=14,pady=10)
+        head=self.header=tk.Frame(self.root,bg=self.colors.PAPER,padx=14,pady=10)
         head.pack(fill='x')
         base=Path(sys.executable).parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parents[1]/'packaging'
         logo=base/'assets'/'Square150x150Logo.png'
@@ -122,7 +127,7 @@ class Studio:
             mark=tk.PhotoImage(file=str(logo))
             self.root.iconphoto(True,mark)
             self.brand=mark.subsample(4)
-            tk.Label(head,bg=PAPER,image=self.brand).pack(side="left",padx=(0,9))
+            tk.Label(head,bg=self.colors.PAPER,image=self.brand).pack(side="left",padx=(0,9))
         label(head,'ClipFit Free',15,bold=True).pack(side='left')
         self.menu=tk.Menu(head,tearoff=0)
         for name,callback in [('New project',self.new),('Open project…',self.open_project),
@@ -132,13 +137,21 @@ class Studio:
             self.menu.add_command(label=name,command=callback)
         b=button(head,'Project  ▾',lambda:self.menu.tk_popup(b.winfo_rootx(),b.winfo_rooty()+b.winfo_height()))
         b.pack(side='left',padx=(10,4))
+        self.theme_mode=tk.StringVar(self.root, value="System")
+        self.settings=tk.Menu(head,tearoff=0)
+        self.settings.add_command(label="Theme",state="disabled")
+        for mode in MODES:
+            self.settings.add_radiobutton(label=mode,variable=self.theme_mode,value=mode,
+                                          command=self.change_theme)
+        self.settings_button=button(head,"Settings  ▾",self.show_settings)
+        self.settings_button.pack(side="left")
         self.export=button(head,'Export MP4',lambda:self.render('export'),'Action')
         self.export.pack(side='right',padx=(10,0))
-        label(head,'MB',10,MUTED).pack(side='right',padx=(3,0))
+        label(head,'MB',10,self.colors.MUTED).pack(side='right',padx=(3,0))
         self.size_box=ttk.Combobox(head,style='Header.TCombobox',textvariable=self.limit,values=('10','25','50','100','250','500'),
                                   font=('Segoe UI',10),width=6)
         self.size_box.pack(side='right')
-        label(head,'Max',10,MUTED).pack(side='right',padx=(11,4))
+        label(head,'Max',10,self.colors.MUTED).pack(side='right',padx=(11,4))
         self.shape=ttk.Combobox(head,style='Header.TCombobox',textvariable=self.layout,values=tuple(project.LAYOUTS),state='readonly',
                                 font=('Segoe UI',10),width=22)
         self.shape.pack(side='right')
@@ -146,31 +159,46 @@ class Studio:
         self.limit.trace_add('write',lambda *_:self.size_changed())
         self.preview_btn=button(head,'Preview 5s',lambda:self.render('preview'),'Light')
         self.preview_btn.pack(side='right',padx=(2,10))
-        tk.Frame(self.root,bg=BORDER,height=1).pack(fill='x')
+        tk.Frame(self.root,bg=self.colors.BORDER,height=1).pack(fill='x')
+
+    def show_settings(self):
+        control=self.settings_button
+        self.theme_mode.set(self.appearance.mode)
+        self.settings.tk_popup(control.winfo_rootx(),control.winfo_rooty()+control.winfo_height())
+
+    def change_theme(self):
+        if not self.appearance.set(self.theme_mode.get()):
+            self.say("Theme changed for this session. Could not save your settings.")
+        else:
+            name=self.appearance.mode
+            if name=="System":
+                name+=" ("+self.appearance.effective.lower()+")"
+            self.say(name+" theme selected.")
 
     def _footer(self):
-        f=self.footer=tk.Frame(self.root,bg=BG,padx=12,pady=4)
+        f=self.footer=tk.Frame(self.root,bg=self.colors.BG,padx=12,pady=4)
         f.pack(side='bottom',fill='x')
-        self.status=label(f,"Add a video or photo to begin.",9,MUTED,bg=BG,width=1)
+        self.status=label(f,"Add a video or photo to begin.",9,self.colors.MUTED,bg=self.colors.BG,width=1)
         self.status.pack(side='left',fill='x',expand=True)
         self.open_result=button(f,"Open video",lambda:self.play_file(self.result),"Light")
-        self.stats=label(f,"",9,MUTED,bg=BG)
+        self.stats=label(f,"",9,self.colors.MUTED,bg=self.colors.BG)
         self.stats.pack(side='right')
 
     def _timeline(self):
-        frame=self.timeline_area=tk.Frame(self.root,bg=PAPER,height=232)
+        frame=self.timeline_area=tk.Frame(self.root,bg=self.colors.PAPER,height=232)
         frame.pack(side='bottom',fill='x',padx=9)
         frame.pack_propagate(False)
-        toolbar=tk.Frame(frame,bg=PAPER,padx=7,pady=4)
+        toolbar=tk.Frame(frame,bg=self.colors.PAPER,padx=7,pady=4)
         toolbar.pack(fill='x')
-        self.scissors=icon('Split',True,16)
-        ttk.Style(self.root).configure('Tool.TButton',padding=(6,5),font=('Segoe UI',9),background=PAPER,foreground=INK,bordercolor=PAPER,lightcolor=PAPER,darkcolor=PAPER)
+        self.scissors=icon('Split',True,16,master=self.root)
+        ttk.Style(self.root).configure('Tool.TButton',padding=(6,5),font=('Segoe UI',9),background=self.colors.PAPER,foreground=self.colors.INK,bordercolor=self.colors.PAPER,lightcolor=self.colors.PAPER,darkcolor=self.colors.PAPER)
         ttk.Style(self.root).map('Tool.TButton',background=[('active','#efeffe')])
         for text,func in [('Undo',self.undo),('Redo',self.redo),('Split',self.split),
                           ('Duplicate',self.duplicate),('Delete',self.remove),
                           ('+ Video track',self.add_layer),('+ Music track',self.add_song),('Watermark',self.watermark_menu)]:
             b=button(toolbar,text,func,'Tool')
             if text=='Split':
+                self.split_button=b
                 b.configure(image=self.scissors,compound='left',text='  Split')
             if text=='Watermark':
                 self.mark_button=b
@@ -186,12 +214,12 @@ class Studio:
         self.more_btn.pack(side='left')
         for name,factor in [('+',1.5),('Fit',0),('−',1/1.5)]:
             button(toolbar,name,lambda n=factor:self.tracks.zoom(n),'Light').pack(side='right',padx=1)
-        tk.Frame(frame,bg=BORDER,height=1).pack(fill='x')
+        tk.Frame(frame,bg=self.colors.BORDER,height=1).pack(fill='x')
         self.tracks=Tracks(frame,self.select,self.seek,self.trim,self.reorder,on_music_move=self.move_music,on_offset=self.move_extra)
         self.tracks.pack(fill='both',expand=True)
 
     def _workspace(self):
-        body=self.body=tk.Frame(self.root,bg=BG)
+        body=self.body=tk.Frame(self.root,bg=self.colors.BG)
         body.pack(fill='both',expand=True,padx=9,pady=9)
         body.rowconfigure(0,weight=1)
         body.columnconfigure(0,minsize=314)
@@ -201,19 +229,19 @@ class Studio:
         self.library.grid(row=0,column=0,sticky='nsew')
         right=self.inspector=Inspector(body,self.update)
         right.grid(row=0,column=2,sticky='nsew')
-        mid=self.center=tk.Frame(body,bg=PAPER,padx=8,pady=7)
+        mid=self.center=tk.Frame(body,bg=self.colors.PAPER,padx=8,pady=7)
         mid.grid(row=0,column=1,sticky='nsew',padx=8)
-        top=tk.Frame(mid,bg=PAPER)
+        top=tk.Frame(mid,bg=self.colors.PAPER)
         top.pack(fill='x',pady=(0,6))
-        self.name=label(top,'Preview',10,INK,True,width=1)
+        self.name=label(top,'Preview',10,self.colors.INK,True,width=1)
         self.name.pack(side='left',fill='x',expand=True)
         self.fit_button=button(top,'Fit',lambda:self.reframe('fit'),'Light')
         self.fill_button=button(top,'Crop to fill',lambda:self.reframe('fill'),'Light')
-        self.control=tk.Frame(mid,bg=PAPER)
+        self.control=tk.Frame(mid,bg=self.colors.PAPER)
         self.control.pack(fill='x',side='bottom',pady=(6,0))
         self.playbtn=button(self.control,'Play',self.play,'Action',width=5)
         self.playbtn.pack(side='left')
-        self.clock=label(self.control,'00:00 / 00:00',9,MUTED)
+        self.clock=label(self.control,'00:00 / 00:00',9,self.colors.MUTED)
         self.clock.pack(side='left',padx=6)
         self.bigbutton=button(self.control,'Full',self.fullscreen)
         self.bigbutton.pack(side='right')
@@ -231,6 +259,11 @@ class Studio:
 
     def resize_body(self,e):
         if e.widget is self.root:
+            if hasattr(self,"settings_button"):
+                compact=e.width < 1110
+                title="⚙" if compact else "Settings  ▾"
+                if self.settings_button['text']!=title:
+                    self.settings_button.configure(text=title)
             h=max(192,min(244,round(e.height*.306)))
             if int(self.timeline_area['height'])!=h:
                 self.timeline_area.configure(height=h)
@@ -270,7 +303,10 @@ class Studio:
               '<Delete>':self.remove,'<Escape>':self.escape,
               '<Left>':lambda:self.seek(self.position-1/30),'<Right>':lambda:self.seek(self.position+1/30)}
         def key(e,func):
-            if e.widget.winfo_class() in ('TEntry','Entry','Text','TCombobox','TButton','Button') and e.keysym not in ('Escape','F11'):
+            widget_class=e.widget.winfo_class()
+            if widget_class in ('TButton','Button') and e.keysym=='space':
+                return
+            if widget_class in ('TEntry','Entry','Text','TCombobox','Spinbox','TSpinbox') and e.keysym not in ('Escape','F11'):
                 return
             if not self.busy:
                 func()
@@ -316,7 +352,7 @@ class Studio:
     def update_stats(self):
         try:cap=self.cap()
         except ValueError:
-            self.stats.configure(text='Enter a size in MB',fg='#af401f')
+            self.stats.configure(text='Enter a size in MB',fg=self.colors.WARN)
             return
         n=len(self.clips)
         text=f"{n} clip{'s' if n!=1 else ''}    ·    {stamp(self.total)}    ·    Up to {cap/1e6:g} MB"
@@ -324,7 +360,7 @@ class Studio:
         if self.total and cap*8/self.total<350000:warn='Low detail risk. Shorten the video or raise the size.'
         if self.layout.get().startswith('YouTube Shorts') and self.total>180:
             warn='Over 3 minutes. Trim for a Short.'
-        self.stats.configure(text=warn or text,fg='#934000' if warn else MUTED)
+        self.stats.configure(text=warn or text,fg=self.colors.WARN if warn else self.colors.MUTED)
 
     def reframe(self,method=None):
         if method:self.fit.set(method)
@@ -343,7 +379,7 @@ class Studio:
     def record(self,key=None):
         now=time.monotonic()
         if key is None or not self.last_snapshot or key!=self.last_snapshot[0] or now-self.last_snapshot[1]>.65:
-            self.history.append(self.state())
+            self.history.append(self.history_entry())
             del self.history[:-60]
         self.last_snapshot=(key,now)
         self.future.clear()
@@ -351,10 +387,14 @@ class Studio:
     def state(self):
         return deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position))
 
+    def history_entry(self):
+        return self.state(), self.locks.copy(), self.unmuted_volume
+
     def restore(self,src,dest):
         if not src or self.busy:return
-        dest.append(self.state())
-        self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position=src.pop()
+        dest.append(self.history_entry())
+        snapshot,self.locks,self.unmuted_volume=src.pop()
+        self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position=snapshot
         self.last_snapshot=None
         self.changed()
 
@@ -397,7 +437,7 @@ class Studio:
     def select(self,kind,index):
         self.selected=(kind,index)
         self.show_selection()
-        self.say('Track locked. Choose More to unlock.' if kind in self.locks else
+        self.say('Track locked. Choose More to unlock.' if self.lock_key(kind,index) in self.locks else
                  {'song':'Drag the song to move it. Drag the ends to trim.',
                   'layer':'Drag the layer to move it. Resize and position it on the right.',
                   'music':'Drag the song to reposition it. Drag its ends to trim.',
@@ -415,9 +455,20 @@ class Studio:
             b.state(['!disabled'] if self.clips else ['disabled'])
         self.seek(self.position)
 
-    def locked(self,k):
+    def lock_key(self,k,index=None):
+        # Main video clips and captions each share one row. Every secondary
+        # video and music layer has its own independent row and lock.
+        if k not in ('layer','song'):return k
+        return (k,self.selected[1] if index is None else index)
+
+    def forget_row(self,kind,index):
+        (self.songs if kind=='song' else self.layers).pop(index)
+        self.locks={(kind,key[1]-1) if isinstance(key,tuple) and key[0]==kind and key[1]>index
+                    else key for key in self.locks if key!=(kind,index)}
+
+    def locked(self,k,index=None):
         if self.busy:return True
-        if k in self.locks:
+        if self.lock_key(k,index) in self.locks:
             self.say('This track is locked. Open More to unlock it.')
             return True
         return False
@@ -425,12 +476,14 @@ class Studio:
     def toggle_lock(self):
         k=self.selected[0]
         if k:
-            self.locks.symmetric_difference_update({k})
-            self.say(k.capitalize()+' track '+('locked.' if k in self.locks else 'unlocked.'))
+            key=self.lock_key(k)
+            self.locks.symmetric_difference_update({key})
+            self.last_snapshot=None
+            self.say(k.capitalize()+' track '+('locked.' if key in self.locks else 'unlocked.'))
 
     def update(self,kind,index,changes):
         if changes.get('edit'):return self.sound()
-        if self.locked(kind):
+        if self.locked(kind,index):
             self.root.after_idle(self.sync)
             return
         if (kind,index)!=self.selected:return
@@ -446,7 +499,7 @@ class Studio:
         self.changed()
 
     def trim(self,kind,index,start,end):
-        if self.locked(kind) or start>=end:
+        if self.locked(kind,index) or start>=end:
             self.sync()
             return
         self.record()
@@ -465,7 +518,7 @@ class Studio:
         self.changed()
 
     def move_extra(self,kind,index,seconds):
-        if self.locked(kind):return self.sync()
+        if self.locked(kind,index):return self.sync()
         self.record()
         track,key=(self.layers[index],'offset') if kind=='layer' else (self.songs[index],'music_offset')
         track[key]=max(0.,min(self.total-.05,seconds))
@@ -543,12 +596,12 @@ class Studio:
         if not k or self.locked(k):return
         self.record()
         if k=='music':self.music={'original_volume':self.music.get('original_volume',1.)}
-        elif k=='song':self.songs.pop(i)
-        elif k=='layer':self.layers.pop(i)
+        elif k in ('song','layer'):self.forget_row(k,i)
         elif k=='video':
             self.clips.pop(i)
             if not self.clips:
                 self.overlays,self.music,self.layers,self.songs=[],{},[],[]
+                self.locks.clear()
                 self.position=0
         else:self.overlays.pop(i)
         self.selected=('video',min(len(self.clips)-1,i)) if self.clips else (None,0)
@@ -588,7 +641,7 @@ class Studio:
             self.update(*self.selected,dict(**project.DEFAULT,start=0.,end=self.selected_data()['duration']))
 
     def add_layer(self):
-        if self.locked('layer'):return
+        if self.busy or (not self.clips and self.locked('video')):return
         paths=filedialog.askopenfilenames(parent=self.root,title='Add video layers at the playhead',
             filetypes=[('Videos or photos','*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.wmv *.jpg *.png *.webp *.jpeg *.bmp'),('All files','*')])
         if paths:self.work('Adding video layers…',lambda _:prepare(paths,self.temp),self.accept_layers)
@@ -607,6 +660,7 @@ class Studio:
             self.photos[p]=ImageTk.PhotoImage(im)
             drift=(len(self.layers)%5)*.15
             self.layers.append(dict(clip,offset=t,x=.92-drift,y=.9-drift,scale=.38,opacity=1.))
+        self.library.filter.set('All files')
         self.selected=('layer',len(self.layers)-1)
         self.position=t
         self.inspector.tab='Layer'
@@ -646,12 +700,15 @@ class Studio:
         if insert:
             extra=sum(project.length(c) for c,_ in batch)
             for t in self.overlays:
+                if 'text' in self.locks:break
                 if t['start']>=offset:t.update(start=t['start']+extra,end=t['end']+extra)
                 elif t['end']>offset:t['end']+=extra
-            for m in [self.music,*self.songs]:
+            for i,m in enumerate([self.music,*self.songs]):
+                if ('music' if not i else ('song',i-1)) in self.locks:continue
                 if m.get('music_offset',0)>offset:m['music_offset']+=extra
-            for c in self.layers:
-                if c['offset']>offset:c['offset']+=extra
+            for i,c in enumerate(self.layers):
+                if ('layer',i) not in self.locks and c['offset']>offset:c['offset']+=extra
+        self.library.filter.set('All files')
         self.selected=('video',pos)
         self.position=offset
         if example:
@@ -769,7 +826,7 @@ class Studio:
 
     def add_song(self,path=None):
         if not self.clips:return self.say('Add a main video or photo first.')
-        if self.locked('song') or self.locked('music'):return
+        if self.busy:return
         self.pause()
         t=min(self.position,max(0.,self.total-.1))
         initial={'original_volume':self.music.get('original_volume',1.)}
@@ -796,7 +853,7 @@ class Studio:
 
     def sound(self,path=None):
         if not self.clips:return self.say('Add a video or photo first.')
-        if self.locked('music'):return
+        if self.selected[0]!='song' and self.locked('music'):return
         self.pause()
         if self.selected[0]=='song':
             if self.locked('song'):return
@@ -809,7 +866,7 @@ class Studio:
                     data['music_offset']=original.get('music_offset',0.)
                     self.songs[i]=data
                 else:
-                    self.songs.pop(i)
+                    self.forget_row("song",i)
                     self.selected=('video',0)
                 self.changed()
             return MusicDialog(self.root,dict(original,original_volume=self.music.get('original_volume',1.)),self.total,
@@ -828,14 +885,16 @@ class Studio:
 
     def voice(self):
         if not self.clips:return self.say('Add a video or photo first.')
-        if self.locked('music'):return
+        if self.busy:return
         self.pause()
         soundtools.VoiceDialog(self.root,self.add_song,self.temp)
 
     def mute(self):
         if self.locked('music'):return
         self.record()
-        self.music['original_volume']=0. if self.music.get('original_volume',1.) else 1.
+        volume=self.music.get('original_volume',1.)
+        if volume:self.unmuted_volume=volume
+        self.music['original_volume']=0. if volume else self.unmuted_volume
         self.changed()
         self.say('Original sound restored.' if self.music['original_volume'] else 'Original sound muted.')
 
@@ -1013,13 +1072,13 @@ class Studio:
         self.say(title)
         window=self.waitbox=tk.Toplevel(self.root)
         window.title('ClipFit Free')
-        window.configure(bg=PAPER)
+        window.configure(bg=self.colors.PAPER)
         window.transient(self.root)
         window.resizable(False,False)
         x=self.root.winfo_rootx()+self.root.winfo_width()//2-174
         y=self.root.winfo_rooty()+self.root.winfo_height()//2-74
         window.geometry(f"+{max(0,x)}+{max(0,y)}")
-        label(window,title,12,INK,True).pack(anchor='w',padx=18,pady=(18,12))
+        label(window,title,12,self.colors.INK,True).pack(anchor='w',padx=18,pady=(18,12))
         self.bar=ttk.Progressbar(window,length=315,mode='indeterminate')
         self.bar.pack(padx=18)
         self.bar.start(16)
@@ -1105,6 +1164,9 @@ class Studio:
         self.history.clear()
         self.future.clear()
         self.locks.clear()
+        self.unmuted_volume=1.
+        self.library.filter.set("All files")
+        self.library.show("Media")
         self.items.clear()
         self.photos.clear()
         self.selected=(None,0)
@@ -1119,6 +1181,7 @@ class Studio:
         if not self.confirm():return
         self.clear()
         self.layout.set('Original size')
+        self.fit.set('fit')
         self.limit.set('10')
         self.reframe()
         self.dirty=False

@@ -1,10 +1,14 @@
-# ClipFit Free 1.1.0
+# ClipFit Free 1.1.1
 
 ClipFit Free is a local video editor and MP4 compressor for Windows x64. Combine clips, mix music and choose a maximum export size. ClipFit checks the finished file against that limit before saving it. A 10 MB limit means 10,000,000 bytes.
 
 ![ClipFit Free with media on the left, a video preview, clip controls and the timeline](screenshots/ClipFit-Free.png)
 
 ## Start editing
+
+Use **Settings → System, Light or Dark** to choose your theme. System follows the Windows app color mode. ClipFit saves the preference on this PC and keeps it separate from your projects. On narrow windows, use the gear beside Project.
+
+[Watch the editing walkthrough](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Editing-Demo.mp4) · [Play the exported short](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Demo-Export.mp4)
 
 On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) page, choose the Windows x64 portable ZIP for your version. Extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX is for Microsoft Partner Center. Microsoft Store certification has not been confirmed.
 

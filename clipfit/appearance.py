@@ -1,0 +1,229 @@
+"""Per-window editor colors and a per-user preference independent of projects."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import tkinter as tk
+from tkinter import ttk
+from types import SimpleNamespace
+
+
+MODES = ("System", "Light", "Dark")
+# Keep each UI color distinct within a theme so a live control can be
+# recolored in either direction without replacing it or losing text/focus.
+_PAIRS = {
+    #                Light      Dark
+    "BG":         ("#f4f5fa", "#11131b"),
+    "PAPER":      ("#ffffff", "#1c1f2c"),
+    "SOFT":       ("#f4f4fc", "#292d40"),
+    "INK":        ("#191b32", "#f2f3fc"),
+    "MUTED":      ("#575e75", "#b5bdd5"),
+    "BORDER":     ("#d6d9e5", "#41475e"),
+    "LINE":       ("#e2e5ee", "#393e54"),
+    "ACCENT":     ("#514dcc", "#bab2ff"),
+    "LAVENDER":   ("#eeedff", "#38355e"),
+    "ACTION":     ("#504cc9", "#6954d7"),
+    "HOVER":      ("#413cb3", "#5744c4"),
+    "WARN":       ("#934000", "#ffbc82"),
+    "ERROR":      ("#b22646", "#ff94aa"),
+    "PINK":       ("#ce457d", "#ff97c6"),
+    "TEAL":       ("#0d7d93", "#6ed7e8"),
+    "LANE":       ("#f1f3f9", "#262a3a"),
+    "TICK":       ("#939ab1", "#79839d"),
+    "FILM":       ("#dcdff4", "#45486a"),
+    "SELECTION":  ("#c5c4fa", "#5b5197"),
+}
+
+
+def _palette(mode):
+    return {key: pair[int(mode == "Dark")] for key, pair in _PAIRS.items()}
+
+
+def colors(parent):
+    """Return the same mutable palette to every widget in this interpreter."""
+    root = parent._root()
+    if not hasattr(root, "_clipfit_colors"):
+        root._clipfit_colors = SimpleNamespace(**_palette("Light"))
+    return root._clipfit_colors
+
+
+def preference_path():
+    if sys.platform == "win32":
+        folder = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+    else:
+        folder = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(folder) / "ClipFit Free" / "theme.txt"
+
+
+def read_mode():
+    try:
+        with preference_path().open(encoding="utf-8") as stream:
+            mode = stream.read(32).strip()
+        return mode if mode in MODES else "System"
+    except (OSError, UnicodeError, RuntimeError):
+        return "System"
+
+
+def save_mode(mode):
+    if mode not in MODES:
+        raise ValueError("Choose System, Light or Dark.")
+    pending = None
+    try:
+        path = preference_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix="theme-", delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(mode + "\n")
+        pending.replace(path)
+        return True
+    except (OSError, RuntimeError):
+        if pending is not None:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False
+
+
+def system_theme():
+    """Read the signed-in Windows user's app mode. Never change Windows settings."""
+    if sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                value, kind = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            if kind == winreg.REG_DWORD and value == 0:
+                return "Dark"
+        except OSError:
+            pass
+    return "Light"
+
+
+def _styles(root, p):
+    s = ttk.Style(root)
+    for name, bg, fg, hover in (
+        ("Action", p.ACTION, "white", p.HOVER), ("Light", p.SOFT, p.INK, p.LAVENDER),
+        ("White", p.PAPER, p.MUTED, p.SOFT), ("Tool", p.PAPER, p.INK, p.LAVENDER),
+    ):
+        style = name + ".TButton"
+        s.configure(style, background=bg, foreground=fg, bordercolor=bg, lightcolor=bg,
+                    darkcolor=bg, focuscolor=fg)
+        s.map(style, background=[("disabled", p.LANE), ("active", hover)],
+              foreground=[("disabled", p.TICK)], bordercolor=[("focus", p.ACCENT)])
+    for name in ("TEntry", "TCombobox", "Header.TCombobox", "Bin.TCombobox"):
+        s.configure(name, foreground=p.INK, background=p.SOFT, fieldbackground=p.PAPER,
+                    insertcolor=p.INK, arrowcolor=p.ACCENT, bordercolor=p.BORDER,
+                    lightcolor=p.PAPER, darkcolor=p.PAPER,
+                    selectbackground=p.ACTION, selectforeground="white")
+        s.map(name, fieldbackground=[("disabled", p.LANE), ("readonly", p.SOFT)],
+              background=[("active", p.LAVENDER), ("readonly", p.SOFT)],
+              foreground=[("disabled", p.TICK), ("readonly", p.INK)],
+              selectbackground=[("readonly", p.SOFT)], selectforeground=[("readonly", p.INK)],
+              bordercolor=[("focus", p.ACCENT)], lightcolor=[("focus", p.ACCENT)],
+              darkcolor=[("focus", p.ACCENT)])
+    s.configure("Vertical.TScrollbar", troughcolor=p.PAPER, background=p.LINE,
+                arrowcolor=p.MUTED, bordercolor=p.PAPER, darkcolor=p.LINE, lightcolor=p.LINE)
+    s.map("Vertical.TScrollbar", background=[("active", p.BORDER)])
+    s.configure("Horizontal.TProgressbar", troughcolor=p.LINE, background=p.ACCENT,
+                lightcolor=p.ACCENT, darkcolor=p.ACCENT)
+    s.configure("Music.Horizontal.TScale", troughcolor=p.LINE, background=p.ACCENT,
+                lightcolor=p.ACCENT, darkcolor=p.ACCENT, bordercolor=p.ACCENT)
+    for key, value in _menu_colors(p).items():
+        root.option_add("*Menu."+key, value)
+    for key, value in _list_colors(p).items():
+        root.option_add("*TCombobox*Listbox."+key, value)
+
+
+def _menu_colors(p):
+    return dict(background=p.PAPER, foreground=p.INK, activeBackground=p.LAVENDER,
+                activeForeground=p.ACCENT, selectColor=p.ACCENT, disabledForeground=p.TICK)
+
+
+def _list_colors(p):
+    return dict(background=p.PAPER, foreground=p.INK, selectBackground=p.ACTION,
+                selectForeground="white")
+
+
+def _update_widget(widget, changes, p):
+    if isinstance(widget, tk.Menu):
+        widget.configure(**{k.lower(): v for k, v in _menu_colors(p).items()})
+    elif isinstance(widget, ttk.Combobox):
+        # Tk reuses its native Tcl popdown between clicks.
+        popup = f"{widget}.popdown.f.l"
+        if widget.tk.call("winfo", "exists", popup):
+            for key, value in _list_colors(p).items():
+                widget.tk.call(popup, "configure", "-"+key.lower(), value)
+    elif not isinstance(widget, ttk.Widget) and not getattr(widget, "_clipfit_swatch", False):
+        keys = ("background", "foreground", "activebackground", "activeforeground",
+                "highlightbackground", "highlightcolor", "selectbackground",
+                "selectforeground", "insertbackground")
+        available = widget.keys()
+        updates = {}
+        for key in keys:
+            if key in available:
+                old = str(widget.cget(key))
+                if old in changes:
+                    updates[key] = changes[old]
+        if isinstance(widget, tk.Button):
+            updates["disabledforeground"] = p.TICK
+        if updates:
+            widget.configure(**updates)
+    redraw = getattr(widget, "refresh_theme", None)
+    if redraw:
+        redraw()
+
+
+class Appearance:
+    """Apply a palette without rebuilding the project or touching its media."""
+    def __init__(self, studio):
+        self.studio = studio
+        self.root = studio.root
+        self.mode = read_mode()
+        self.effective = None
+        self._timer = None
+        self.root.bind("<Destroy>", self._destroy, add="+")
+        self.refresh()
+
+    def _destroy(self, event):
+        if event.widget is self.root and self._timer is not None:
+            self.root.after_cancel(self._timer)
+            self._timer = None
+
+    def set(self, mode):
+        if mode not in MODES:
+            raise ValueError("Choose System, Light or Dark.")
+        self.mode = mode
+        self.refresh()
+        return save_mode(mode)
+
+    def refresh(self):
+        if self._timer is not None:
+            self.root.after_cancel(self._timer)
+            self._timer = None
+        if self.mode == "System" and sys.platform == "win32":
+            self._timer = self.root.after(3000, self.refresh)
+        mode = system_theme() if self.mode == "System" else self.mode
+        if self.effective == mode:
+            return
+        p = colors(self.root)
+        new = _palette(mode)
+        changes = {getattr(p, key): value for key, value in new.items() if getattr(p, key) != value}
+        vars(p).update(new)
+        _styles(self.root, p)
+        pending = [self.root]
+        while pending:
+            widget = pending.pop()
+            if widget is self.studio.canvas:  # Video preview never follows text colors.
+                continue
+            pending.extend(widget.winfo_children())
+            if changes or isinstance(widget, tk.Menu):
+                _update_widget(widget, changes, p)
+        if changes and hasattr(self.studio, "split_button"):
+            from .icons import icon
+            self.studio.scissors = icon("Split", True, 16, master=self.root)
+            self.studio.split_button.configure(image=self.studio.scissors)
+        self.effective = mode

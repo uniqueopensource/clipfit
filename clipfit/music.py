@@ -10,6 +10,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from . import engine
+from .appearance import colors
 from .timeline import TrimTimeline, stamp
 
 
@@ -34,14 +35,15 @@ def _listen(source, start, length, volume):
 
 class MusicDialog(tk.Toplevel):
     def __init__(self, parent, settings, video_duration, on_apply, play, preview_dirs):
-        from .ui import ACCENT, BG, BORDER, INK, MUTED, PAPER, label
+        from .ui import label
 
         super().__init__(parent)
+        self.colors = colors(parent)
         self.withdraw()
         self.title("Music and sound · ClipFit Free")
         self.transient(parent)
         self.resizable(False, False)
-        self.configure(bg=BG)
+        self.configure(bg=self.colors.BG)
         self.on_apply, self.play, self.preview_dirs = on_apply, play, preview_dirs
         self.video_duration = video_duration
         self.source = None
@@ -57,34 +59,34 @@ class MusicDialog(tk.Toplevel):
         def button(frame, caption, command, style="Light"):
             return ttk.Button(frame, text=caption, style=style + ".TButton", command=command)
 
-        card = tk.Frame(self, bg=PAPER, padx=16, pady=12, highlightthickness=1,
-                        highlightbackground=BORDER)
+        card = tk.Frame(self, bg=self.colors.PAPER, padx=16, pady=12, highlightthickness=1,
+                        highlightbackground=self.colors.BORDER)
         card.pack(fill="both", expand=True, padx=14, pady=(14, 10))
-        head = tk.Frame(card, bg=PAPER)
+        head = tk.Frame(card, bg=self.colors.PAPER)
         head.pack(fill="x")
-        label(head, "Music and sound", 15, INK, True).pack(side="left")
+        label(head, "Music and sound", 15, self.colors.INK, True).pack(side="left")
         self.browse = button(head, "Import music…", self.choose)
         self.browse.pack(side="right")
         self.clear_button = button(head, "Remove", self.clear, "White")
         self.clear_button.pack(side="right", padx=6)
-        self.filename = label(card, "MP3, WAV, M4A, FLAC, OGG or AAC", 10, MUTED, width=1)
+        self.filename = label(card, "MP3, WAV, M4A, FLAC, OGG or AAC", 10, self.colors.MUTED, width=1)
         self.filename.pack(fill="x", pady=(6, 8))
 
-        trim = tk.Frame(card, bg=PAPER)
+        trim = tk.Frame(card, bg=self.colors.PAPER)
         trim.pack(fill="x")
         label(trim, "Trim music", 11, bold=True).pack(side="left")
-        self.position = label(trim, "00:00", 10, ACCENT, True)
+        self.position = label(trim, "00:00", 10, self.colors.ACCENT, True)
         self.position.pack(side="left", padx=12)
         self.reset_button = button(trim, "Reset trim", self.reset, "White")
         self.reset_button.pack(side="right")
         self.timeline = TrimTimeline(card, self.trim_to, self.seek)
         self.timeline.pack(fill="x", pady=(2, 7))
-        form = tk.Frame(card, bg=PAPER)
+        form = tk.Frame(card, bg=self.colors.PAPER)
         form.pack(fill="x")
         form.columnconfigure((0, 1), weight=1, uniform="fields")
         self.entries = []
         for col, (text, var) in enumerate((("Start", self.start), ("End", self.end))):
-            label(form, text, 9, MUTED).grid(row=0, column=col, sticky="w")
+            label(form, text, 9, self.colors.MUTED).grid(row=0, column=col, sticky="w")
             field = ttk.Entry(form, width=11, textvariable=var, font=("Segoe UI", 10))
             field.grid(row=1, column=col, sticky="ew", padx=(0, 10))
             field.bind("<FocusOut>", lambda _, index=col: self.seek_entry(index))
@@ -92,35 +94,35 @@ class MusicDialog(tk.Toplevel):
             self.entries.append(field)
         self.preview_button = button(form, "Preview music", self.preview)
         self.preview_button.grid(row=1, column=2)
-        self.info = label(card, size=9, color=MUTED, width=1)
+        self.info = label(card, size=9, color=self.colors.MUTED, width=1)
         self.info.pack(fill="x", pady=(6, 9))
 
-        tk.Frame(card, bg=BORDER, height=1).pack(fill="x")
-        mix = tk.Frame(card, bg=PAPER)
+        tk.Frame(card, bg=self.colors.BORDER, height=1).pack(fill="x")
+        mix = tk.Frame(card, bg=self.colors.PAPER)
         mix.pack(fill="x", pady=(6, 0))
         mix.columnconfigure(1, weight=1)
-        ttk.Style(self).configure("Music.Horizontal.TScale", troughcolor="#dadbf4",
-                                  background=ACCENT, bordercolor=ACCENT, lightcolor=ACCENT,
-                                  darkcolor=ACCENT)
+        ttk.Style(self).configure("Music.Horizontal.TScale", troughcolor=self.colors.LINE,
+                                  background=self.colors.ACCENT, bordercolor=self.colors.ACCENT, lightcolor=self.colors.ACCENT,
+                                  darkcolor=self.colors.ACCENT)
         for row, (text, var) in enumerate((("Original sound", self.original), ("Music", self.music))):
             label(mix, text, bold=True).grid(row=row, column=0, sticky="w", pady=6)
             scale = ttk.Scale(mix, from_=0, to=100, variable=var,
                               style="Music.Horizontal.TScale", length=160)
             scale.grid(row=row, column=1, sticky="ew", padx=(12, 8))
-            level = label(mix, width=5, color=MUTED)
+            level = label(mix, width=5, color=self.colors.MUTED)
             level.grid(row=row, column=2)
             var.trace_add("write", lambda *_, v=var, view=level: view.configure(text=f"{v.get():.0f}%"))
             var.set(var.get())
         self.music_slider = scale
         self.mute = button(mix, "Mute original", self.toggle_mute)
         self.mute.grid(row=0, column=3, sticky="ew", padx=(8, 0))
-        label(mix, "Video  " + stamp(video_duration), 9, MUTED).grid(row=1, column=3, padx=(8, 0))
-        footer = tk.Frame(self, bg=BG)
+        label(mix, "Video  " + stamp(video_duration), 9, self.colors.MUTED).grid(row=1, column=3, padx=(8, 0))
+        footer = tk.Frame(self, bg=self.colors.BG)
         footer.pack(fill="x", padx=14, pady=(0, 12))
         self.apply_button = button(footer, "Apply", self.apply, "Action")
         self.apply_button.pack(side="right")
         button(footer, "Cancel", self.destroy).pack(side="right", padx=8)
-        self.status = label(footer, size=9, color=MUTED, bg=BG, width=1)
+        self.status = label(footer, size=9, color=self.colors.MUTED, bg=self.colors.BG, width=1)
         self.status.pack(side="left", expand=True, fill="x")
         for var in (self.start, self.end, self.original, self.music):
             var.trace_add("write", self.refresh)
@@ -225,7 +227,7 @@ class MusicDialog(tk.Toplevel):
             except ValueError:
                 valid = False
                 tip = "Enter times within the track. The end must be after the start."
-        self.info.configure(text=tip, fg="#575e75" if valid else "#b22646")
+        self.info.configure(text=tip, fg=self.colors.MUTED if valid else self.colors.ERROR)
         self.preview_button.state(["!disabled"] if valid and track and self.music.get() else ["disabled"])
         self.apply_button.state(["!disabled"] if valid and ready else ["disabled"])
         silent = not self.original.get() and not (self.source and self.music.get())

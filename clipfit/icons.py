@@ -1,11 +1,13 @@
 """Small high-contrast line icons for the editor's tool rail."""
 from PIL import Image,ImageDraw,ImageTk
+from .appearance import colors
 from .ui import ACCENT, MUTED
 
-def icon(name,active=False,size=22):
+def icon(name,active=False,size=22, *, master=None):
     im=Image.new('RGBA',(96,96))
     d=ImageDraw.Draw(im)
-    col=ACCENT if active else MUTED
+    p = colors(master) if master is not None else None
+    col = (p.ACCENT if active else p.MUTED) if p else (ACCENT if active else MUTED)
     def line(*pts):
         d.line([4*i for i in pts],fill=col,width=7,joint='curve')
     def rect(a,b,c,e):
@@ -31,4 +33,4 @@ def icon(name,active=False,size=22):
         rect(2,5,22,20);line(10,9,15,12,10,16,10,9)
     elif name=='Split':
         dot(5,6,3.4);dot(5,18,3.4);line(8,8,21,20);line(8,16,21,4)
-    return ImageTk.PhotoImage(im.resize((size,size),Image.Resampling.LANCZOS))
+    return ImageTk.PhotoImage(im.resize((size,size),Image.Resampling.LANCZOS), master=master)

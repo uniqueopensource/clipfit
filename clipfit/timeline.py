@@ -2,6 +2,8 @@
 import math
 import tkinter as tk
 
+from .appearance import colors
+
 
 def stamp(value):
     minutes, remainder = divmod(round(max(0, value) * 1000), 60000)
@@ -14,9 +16,10 @@ class TrimTimeline(tk.Canvas):
     inset = 14
 
     def __init__(self, parent, on_trim, on_seek):
-        super().__init__(parent, height=60, width=220, bg="#f8f9fc",
-                         highlightthickness=1, highlightbackground="#d5d9e6",
-                         highlightcolor="#514dcc", takefocus=1, cursor="crosshair")
+        self.colors = colors(parent)
+        super().__init__(parent, height=60, width=220, bg=self.colors.SOFT,
+                         highlightthickness=1, highlightbackground=self.colors.BORDER,
+                         highlightcolor=self.colors.ACCENT, takefocus=1, cursor="crosshair")
         self.duration = self.start = self.end = self.head = 0.
         self.enabled = False
         self.on_trim = on_trim
@@ -28,6 +31,9 @@ class TrimTimeline(tk.Canvas):
         self.bind("<ButtonRelease-1>", self._release)
         self.bind("<KeyPress>", self._key)
         self.bind("<Motion>", self._cursor)
+
+    def refresh_theme(self):
+        self.redraw()
 
     def set_clip(self, duration):
         self.duration = self.end = duration
@@ -61,13 +67,13 @@ class TrimTimeline(tk.Canvas):
         if w < 20:
             return
         l, r = self.inset, w-self.inset
-        self.create_rectangle(l, 13, r, 32, width=0, fill="#dce0ec")
+        self.create_rectangle(l, 13, r, 32, width=0, fill=self.colors.LINE)
         if not self.duration:
             return
         a, b = self.xpos(self.start), self.xpos(self.end)
-        self.create_rectangle(a, 13, b, 32, width=0, fill="#c5c4fa" if self.enabled else "#d5d5e1")
-        self.create_line(a, 13, b, 13, fill="#7979d4", width=1)
-        self.create_line(a, 32, b, 32, fill="#7979d4", width=1)
+        self.create_rectangle(a, 13, b, 32, width=0, fill=self.colors.SELECTION if self.enabled else self.colors.BORDER)
+        self.create_line(a, 13, b, 13, fill=self.colors.ACCENT, width=1)
+        self.create_line(a, 32, b, 32, fill=self.colors.ACCENT, width=1)
         # Use round time intervals. Leave space for both endpoint labels.
         desired = self.duration / max(2, int(self._extent()/75))
         power = 10 ** math.floor(math.log10(desired))
@@ -75,21 +81,21 @@ class TrimTimeline(tk.Canvas):
         for i in range(1, math.ceil(self.duration/step)):
             t = i*step
             x = self.xpos(t)
-            self.create_line(x, 35, x, 39, fill="#73778e")
+            self.create_line(x, 35, x, 39, fill=self.colors.TICK)
             if l+45 < x < r-45:
-                self.create_text(x, 49, text=stamp(t), fill="#575e75", font=("Segoe UI", 8))
+                self.create_text(x, 49, text=stamp(t), fill=self.colors.MUTED, font=("Segoe UI", 8))
         for x, text, anchor in ((l, "00:00", "w"), (r, stamp(self.duration), "e")):
-            self.create_text(x, 49, text=text, anchor=anchor, fill="#434b66", font=("Segoe UI", 8))
+            self.create_text(x, 49, text=text, anchor=anchor, fill=self.colors.INK, font=("Segoe UI", 8))
         for x, name in ((a, "start"), (b, "end")):
             # Outward tabs keep both handles reachable for narrow selections.
             x0, x1 = (x-8, x+1) if name == "start" else (x-1, x+8)
-            self.create_rectangle(x0, 10, x1, 35, fill="#403ca6" if self.enabled else "#7c7a92", width=0)
+            self.create_rectangle(x0, 10, x1, 35, fill=self.colors.ACTION if self.enabled else self.colors.TICK, width=0)
             self.create_line((x0+x1)/2, 17, (x0+x1)/2, 28, fill="white", width=1)
         head = self.xpos(self.head)
-        self.create_line(head, 8, head, 34, fill="white", width=4)
-        self.create_line(head, 8, head, 34, fill="#24283d", width=2)
+        self.create_line(head, 8, head, 34, fill=self.colors.PAPER, width=4)
+        self.create_line(head, 8, head, 34, fill=self.colors.INK, width=2)
         self.create_polygon(head-5, 2, head+5, 2, head+5, 6, head, 11, head-5, 6,
-                            fill="#24283d", outline="white")
+                            fill=self.colors.INK, outline=self.colors.PAPER)
 
     def _hit(self, x, y):
         if y < 10 or y > 35:

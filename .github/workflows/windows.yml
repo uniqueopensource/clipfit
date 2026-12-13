@@ -13,7 +13,7 @@ on:
       version:
         description: 'Store version (last field must be zero)'
         required: true
-        default: '1.1.0.0'
+        default: '1.1.1.0'
         type: string
       identity_name:
         description: 'Package/Identity/Name from the reserved Store product'
@@ -77,7 +77,7 @@ jobs:
           STORE_IDENTITY: ${{ inputs.identity_name || vars.CLIPFIT_IDENTITY_NAME || 'uniqueoss.ClipFitFree' }}
           STORE_PUBLISHER: ${{ inputs.publisher || vars.CLIPFIT_PUBLISHER || 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388' }}
           STORE_DISPLAY: ${{ inputs.publisher_display_name || vars.CLIPFIT_PUBLISHER_DISPLAY || 'uniqueoss' }}
-          STORE_VERSION: ${{ inputs.version || '1.1.0.0' }}
+          STORE_VERSION: ${{ inputs.version || '1.1.1.0' }}
         run: |
           ./packaging/build-windows.ps1 -IdentityName "$env:STORE_IDENTITY" -Publisher "$env:STORE_PUBLISHER" -PublisherDisplayName "$env:STORE_DISPLAY" -Version "$env:STORE_VERSION"
       - uses: actions/upload-artifact@v4
@@ -86,10 +86,36 @@ jobs:
           path: artifacts/
           retention-days: 30
           if-no-files-found: error
+  walkthrough:
+    runs-on: windows-2022
+    needs: encoder
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-x64-encoder
+          path: build/windows-tools
+      - name: Record and verify a live editing session
+        shell: pwsh
+        run: |
+          $env:PATH = (Resolve-Path 'build/windows-tools/bin').Path + ';' + $env:PATH
+          python -m pip install -r packaging/requirements-windows.txt
+          python -u packaging/record_demo.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipFit-Free-demo
+          path: artifacts/*.mp4
+          retention-days: 30
+          if-no-files-found: error
   release:
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release ClipFit Free 1.1.0')))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Release ClipFit Free 1.1.1')))
     runs-on: ubuntu-24.04
-    needs: windows
+    needs: [windows, walkthrough]
     permissions:
       contents: write
     steps:
@@ -100,12 +126,16 @@ jobs:
         with:
           name: ClipFit-Free-windows-x64
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClipFit-Free-demo
+          path: artifacts
       - name: Publish verified Windows files
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
-          VERSION: ${{ inputs.version || '1.1.0.0' }}
+          VERSION: ${{ inputs.version || '1.1.1.0' }}
         run: |
           set -euo pipefail
           test "$(gh repo view --json visibility --jq .visibility)" = PRIVATE
@@ -123,6 +153,6 @@ jobs:
           sha256sum --check *.sha256
           files=("ClipFit-Free-$VERSION-x64-store.msix" "ClipFit-Free-$VERSION-win-x64.zip" ClipFit-Free-Windows.png *.sha256)
           cp ../packaging/assets/StoreListingLogo.png ClipFit-Free-Logo.png
-          files+=(ClipFit-Free-Logo.png)
+          files+=(ClipFit-Free-Logo.png ClipFit-Editing-Demo.mp4 ClipFit-Demo-Export.mp4)
           for file in "${files[@]}"; do test -s "$file"; done
-          gh release create "$tag" "${files[@]}" --target "$RELEASE_SHA" --title "ClipFit Free $VERSION" --notes "Windows x64 video editor with a multitrack timeline, music, captions, effects and social video presets. Extract the complete portable ZIP and run ClipFit.exe. The MSIX is for submission to Microsoft Partner Center."
+          gh release create "$tag" "${files[@]}" --target "$RELEASE_SHA" --title "ClipFit Free $VERSION" --notes "Windows x64 video editor with a multitrack timeline, music, captions, effects and social video presets. Choose System, Light or Dark under Settings. Watch ClipFit-Editing-Demo.mp4 for a walkthrough. Extract the complete portable ZIP and run ClipFit.exe. The MSIX is for submission to Microsoft Partner Center."

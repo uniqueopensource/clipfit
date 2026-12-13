@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import engine
+from .appearance import colors
 from .timeline import TrimTimeline, stamp
 
 BG = "#f4f5fa"
@@ -46,9 +47,10 @@ def open_video(path):
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
 
 
-def label(parent, text="", size=10, color=INK, bold=False, bg=PAPER, **kwargs):
+def label(parent, text="", size=10, color=None, bold=False, bg=None, **kwargs):
+    p = colors(parent)
     return tk.Label(parent, text=text, font=("Segoe UI", size, "bold" if bold else "normal"),
-                    bg=bg, fg=color, anchor="w", justify="left", **kwargs)
+                    bg=bg or p.PAPER, fg=color or p.INK, anchor="w", justify="left", **kwargs)
 
 
 class ClipFitApp:

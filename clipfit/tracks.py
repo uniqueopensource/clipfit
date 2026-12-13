@@ -12,15 +12,8 @@ import tkinter as tk
 from tkinter import font, ttk
 
 from . import engine
+from .appearance import colors
 from .timeline import stamp
-
-
-INK = "#242642"
-MUTED = "#656b83"
-ACCENT = "#5449d9"
-PAPER = "#ffffff"
-LANE = "#f1f3f9"
-BORDER = "#dce0ec"
 
 
 def _waveform(path, start, length):
@@ -67,7 +60,8 @@ class Tracks(tk.Frame):
     ruler = 29
 
     def __init__(self, parent, on_select, on_seek, on_trim, on_move, on_music_move=None, on_offset=None):
-        super().__init__(parent, bg=PAPER)
+        self.colors = colors(parent)
+        super().__init__(parent, bg=self.colors.PAPER)
         self.on_select, self.on_seek = on_select, on_seek
         self.on_trim, self.on_move = on_trim, on_move
         self.on_music_move = on_music_move
@@ -79,7 +73,7 @@ class Tracks(tk.Frame):
         self.layers, self.songs = [], []
         self._starts = [0.]
         self._caption_rows = {}
-        self.canvas = tk.Canvas(self, bg=PAPER, width=380, height=182, takefocus=1,
+        self.canvas = tk.Canvas(self, bg=self.colors.PAPER, width=380, height=182, takefocus=1,
                                 highlightthickness=0, borderwidth=0)
         self.canvas.pack(fill="both", expand=True)
         self.labels = font.Font(self, family="Segoe UI", size=9, weight="bold")
@@ -110,6 +104,9 @@ class Tracks(tk.Frame):
         }
         for event, action in events.items():
             self.canvas.bind(event, action)
+
+    def refresh_theme(self):
+        self.redraw()
 
     def destroy(self):
         if self._poll_id:
@@ -264,10 +261,10 @@ class Tracks(tk.Frame):
         if not self.duration or not self.left <= x <= self.left+self._width:
             return
         y = c.winfo_height()-13
-        c.create_line(x, 11, x, y, fill=PAPER, width=3, tags="head")
-        c.create_line(x, 11, x, y, fill=INK, width=1.5, tags="head")
+        c.create_line(x, 11, x, y, fill=self.colors.PAPER, width=3, tags="head")
+        c.create_line(x, 11, x, y, fill=self.colors.INK, width=1.5, tags="head")
         c.create_polygon(x-6, 1, x+6, 1, x+6, 10, x, 17, x-6, 10,
-                         fill=INK, outline=PAPER, tags="head")
+                         fill=self.colors.INK, outline=self.colors.PAPER, tags="head")
 
     def _ruler(self):
         c = self.canvas
@@ -278,14 +275,14 @@ class Tracks(tk.Frame):
         for i in range(math.ceil(self.offset/minor), int((self.offset+self._span)/minor)+1):
             x = round(self.xpos(i*minor))
             c.create_line(x, self.ruler - (11 if i % 5 == 0 else 6), x, self.ruler-2,
-                          fill="#939ab1" if i % 5 == 0 else "#cdd2df")
+                          fill=self.colors.TICK if i % 5 == 0 else self.colors.BORDER)
             if i % 5 == 0 and x+56 < self.left+self._width:
-                c.create_text(x+8, 11, text=stamp(i*minor), anchor="w", font=self.tiny, fill=MUTED)
+                c.create_text(x+8, 11, text=stamp(i*minor), anchor="w", font=self.tiny, fill=self.colors.MUTED)
         if self.factor > 1:
             y = c.winfo_height()-8
             l, r = self._thumb()
-            c.create_line(self.left, y, self.left+self._width, y, fill="#edeff6", width=6, capstyle="round")
-            c.create_line(l, y, r, y, fill="#adb4cd", width=6, capstyle="round")
+            c.create_line(self.left, y, self.left+self._width, y, fill=self.colors.LANE, width=6, capstyle="round")
+            c.create_line(l, y, r, y, fill=self.colors.TICK, width=6, capstyle="round")
 
     def _thumb(self):
         size = max(34., self._width/self.factor)
@@ -296,7 +293,7 @@ class Tracks(tk.Frame):
     def _lane(self, y, h, kind, name, empty=None):
         c = self.canvas
         cy = y + h//2
-        color = {"video": ACCENT, "text": "#127d99", "music": "#7150ba"}[kind]
+        color = {"video": self.colors.ACCENT, "text": self.colors.TEAL, "music": self.colors.ACCENT}[kind]
         if kind == "video":
             c.create_rectangle(16, cy-5, 26, cy+5, outline=color, width=1.5)
             c.create_polygon(28, cy-3, 33, cy-6, 33, cy+6, 28, cy+3, fill=color)
@@ -308,12 +305,12 @@ class Tracks(tk.Frame):
             c.create_line(21, cy+4, 21, cy-5, 31, cy-7, 31, cy+2, fill=color, width=2)
             for x, oy in ((18, 5), (28, 3)):
                 c.create_oval(x-3, cy+oy-2, x+3, cy+oy+2, fill=color, width=0)
-        c.create_text(41, cy, text=name, font=self.labels, fill=INK, anchor="w")
-        c.create_rectangle(self.left, y, self.left+self._width, y+h, fill=LANE, width=0)
+        c.create_text(41, cy, text=name, font=self.labels, fill=self.colors.INK, anchor="w")
+        c.create_rectangle(self.left, y, self.left+self._width, y+h, fill=self.colors.LANE, width=0)
         if empty:
-            c.create_text(self.left+14, cy, text=empty, anchor="w", fill=MUTED, font=self.tiny)
+            c.create_text(self.left+14, cy, text=empty, anchor="w", fill=self.colors.MUTED, font=self.tiny)
 
-    def _caption(self, x, y, limit, text, fg=PAPER):
+    def _caption(self, x, y, limit, text, fg="white"):
         if limit < 19:
             return
         txt = " ".join(str(text).split())[:180]
@@ -335,7 +332,7 @@ class Tracks(tk.Frame):
         top, bottom = block.top+2, block.bottom-2
         height = bottom - top
         if source is None or height < 1:
-            self._caption(a+10, (top+bottom)//2, b-a-20, Path(clip["path"]).name, INK)
+            self._caption(a+10, (top+bottom)//2, b-a-20, Path(clip["path"]).name, self.colors.INK)
             return
         # Crop just the visible tiles. This also works with Pillow's ImageTk.
         w, h = min(source.width(), 110), min(source.height(), height)
@@ -396,7 +393,7 @@ class Tracks(tk.Frame):
             return
         c = self.canvas
         t, d = block.top, block.bottom
-        color = {"video": "#dcdff4", "layer": "#dcdff4", "music": "#6554c8", "song": "#6554c8",
+        color = {"video": self.colors.FILM, "layer": self.colors.FILM, "music": "#6554c8", "song": "#6554c8",
                  "text": "#1484a3" if block.index % 2 == 0 else "#bf407f"}[block.kind]
         c.create_rectangle(a, t, b-1, d, fill=color, width=0)
         if block.kind in ("video", "layer"):
@@ -421,14 +418,14 @@ class Tracks(tk.Frame):
             if edits:
                 text = "  ·  ".join(edits)
                 width = min(b-a-17, self.labels.measure(text)+15)
-                c.create_rectangle(b-7-width, t+2, b-7, t+20, fill=ACCENT, width=0)
+                c.create_rectangle(b-7-width, t+2, b-7, t+20, fill=self.colors.ACTION, width=0)
                 self._caption(b-2-width, t+11, width-9, text)
         if block.key == self.selected:
-            c.create_rectangle(a, t, b-1, d-1, outline=ACCENT, width=2)
+            c.create_rectangle(a, t, b-1, d-1, outline=self.colors.ACCENT, width=2)
             for x, edge in ((a+3, block.left), (b-4, block.right)):
                 if self.left-0.1 <= edge <= self.left+self._width+0.1 and b-a >= 16:
-                    c.create_rectangle(x-3, t, x+4, d-1, fill=ACCENT, width=0)
-                    c.create_line(x, (t+d)//2-5, x, (t+d)//2+5, fill=PAPER, width=2)
+                    c.create_rectangle(x-3, t, x+4, d-1, fill=self.colors.ACCENT, width=0)
+                    c.create_line(x, (t+d)//2-5, x, (t+d)//2+5, fill=self.colors.PAPER, width=2)
 
     def redraw(self):
         c = self.canvas
@@ -442,7 +439,7 @@ class Tracks(tk.Frame):
         if len(self._tiles) > 2*len(self.photos)+16:
             self._tiles.clear()
         self._ruler()
-        c.create_text(16, 11, text="Timeline", font=self.tiny, fill=MUTED, anchor="w")
+        c.create_text(16, 11, text="Timeline", font=self.tiny, fill=self.colors.MUTED, anchor="w")
         gap = 4
         available = c.winfo_height()-self.ruler-15
         self._layout_rows(available)
@@ -577,9 +574,9 @@ class Tracks(tk.Frame):
                 elif movable:
                     note = "Move layer" if block.kind == "layer" else "Move music"
                 self.canvas.create_rectangle(0, 0, self.left-4, self.ruler-1,
-                                             fill=PAPER, width=0, tags="hover")
+                                             fill=self.colors.PAPER, width=0, tags="hover")
                 self.canvas.create_text(16, 11, text=note, anchor="w",
-                                        fill=ACCENT, font=self.tiny, tags="hover")
+                                        fill=self.colors.ACCENT, font=self.tiny, tags="hover")
 
     def _press(self, event):
         if not self.enabled or not self.duration:
@@ -650,7 +647,7 @@ class Tracks(tk.Frame):
         if grip == "body" and block.kind == "video":
             ix = self._move_target(x)
             pos = self.xpos(self._starts[ix if ix <= block.index else ix+1])
-            c.create_line(pos, block.top, pos, block.bottom, fill=ACCENT, width=4, tags="ghost")
+            c.create_line(pos, block.top, pos, block.bottom, fill=self.colors.ACCENT, width=4, tags="ghost")
             return
         if grip == "body" and block.kind in ("music", "song", "layer"):
             value = self._destination(block, origin, x)
@@ -664,11 +661,11 @@ class Tracks(tk.Frame):
             a = block.left + (lo-block.start)*self._scale/block.speed
             b = block.right + (hi-block.end)*self._scale/block.speed
             value = lo if grip in ("start", "body") else hi
-        c.create_rectangle(a, block.top, b, block.bottom, outline=INK, width=2, tags="ghost")
+        c.create_rectangle(a, block.top, b, block.bottom, outline=self.colors.INK, width=2, tags="ghost")
         tick = min(self.left+self._width-45, max(self.left+45, x))
-        c.create_rectangle(tick-43, 1, tick+43, 23, fill=INK, width=0, tags="ghost")
+        c.create_rectangle(tick-43, 1, tick+43, 23, fill=self.colors.INK, width=0, tags="ghost")
         c.create_text(tick, 12, text=stamp(value),
-                      font=self.tiny, fill=PAPER, tags="ghost")
+                      font=self.tiny, fill=self.colors.PAPER, tags="ghost")
 
     def _commit_trim(self, block, grip, delta):
         lo, hi = self._change(block, grip, delta)

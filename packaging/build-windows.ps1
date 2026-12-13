@@ -3,14 +3,14 @@ param(
     [string]$IdentityName = 'uniqueoss.ClipFitFree',
     [string]$Publisher = 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388',
     [string]$PublisherDisplayName = 'uniqueoss',
-    [string]$Version = '1.1.0.0'
+    [string]$Version = '1.1.1.0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Version -notmatch '^[1-9]\d*\.\d+\.\d+\.0$' -or [version]$Version -gt [version]'65535.65535.65535.0' -or
     (($Version.Split('.') | Where-Object { [int64]$_ -gt 65535 }).Count -gt 0)) {
-    throw 'Use a Store package version such as 1.1.0.0 with each field at most 65535.'
+    throw 'Use a Store package version such as 1.1.1.0 with each field at most 65535.'
 }
 $buildForStore = ($IdentityName -ne '' -or $Publisher -ne '' -or $PublisherDisplayName -ne '')
 if ($buildForStore -and (!$IdentityName -or !$Publisher -or !$PublisherDisplayName)) {
