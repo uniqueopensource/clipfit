@@ -954,11 +954,12 @@ class Studio:
         visible=[o.copy() for o in self.overlays if o['start']<=t<o['end']]
         layers=[v.copy() for v in self.layers if v['offset']<=t<v['offset']+project.length(v)]
         self.drawing=True
+        messages=self.events
         def worker():
             try:
                 data=sequence.frame(c,visible,t,at,aspect=aspect,fit=fit,width=width,canvas=dims,layers=layers)
-                self.events.put(('frame',req,data,None))
-            except Exception as exc:self.events.put(('frame',req,None,str(exc)))
+                messages.put(('frame',req,data,None))
+            except Exception as exc:messages.put(('frame',req,None,str(exc)))
         threading.Thread(target=worker,daemon=True).start()
 
     def draw(self):

@@ -19,7 +19,7 @@ if ($buildForStore -and (!$IdentityName -or !$Publisher -or !$PublisherDisplayNa
 if (!(Test-Path build/windows-tools/sources/FFmpeg.tar.gz)) { throw 'Build the bundled encoder first.' }
 $env:PATH = (Resolve-Path 'build/windows-tools/bin').Path + ';' + $env:PATH
 python -m pip install -r packaging/requirements-windows.txt
-python -m unittest discover -s tests -v
+python packaging/test-desktop.py
 python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all tkinterdnd2 --hidden-import PIL._imagingtk --hidden-import PIL._imagingft --hidden-import PIL.WebPImagePlugin --icon packaging/assets/icon.ico --name ClipFit launcher.py
 $app = 'dist/ClipFit'
 Copy-Item 'build/windows-tools/*' $app -Recurse -Force
