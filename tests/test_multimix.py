@@ -4,8 +4,10 @@ import math
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from clipfit import engine
 from clipfit.preview import make_sample
@@ -60,6 +62,28 @@ class MultiTrackAudio(unittest.TestCase):
             for f, audible in [(330,.5 <= pos < 2.5), (880,1.5 <= pos < 3.)]:
                 self.assertEqual(level(samples,f,pos) > 250, audible, (pos,f))
         self.assertAlmostEqual(level(samples,330,.8)/level(samples,330,1.8),1.,delta=.09)
+
+    def test_long_offset_with_camera_and_short_delay(self):
+        camera = self.out.parent / "Long camera.mp4"
+        run("-stream_loop", "1", "-i", str(self.camera), "-c", "copy", str(camera))
+        engine.encode(camera, self.out, 490000, songs=[
+            dict(music=self.low, music_offset=.25),
+            dict(music=self.high, music_offset=9.125)])
+        samples = decode(self.out)
+        for pos in (.6, 8.8, 9.4, 11.4):
+            self.assertGreater(level(samples,440,pos), 900)
+            self.assertEqual(level(samples,330,pos) > 250, pos == .6)
+            self.assertEqual(level(samples,880,pos) > 250, pos == 9.4)
+
+    def test_stalled_encoder_is_stopped(self):
+        spawn = subprocess.Popen
+        with patch.object(engine, "tool_path", return_value=sys.executable), \
+                patch.object(engine, "_STALL_SECONDS", .45), \
+                patch.object(engine.subprocess, "Popen") as create:
+            create.side_effect = lambda command, **kwargs: spawn(
+                [sys.executable, "-c", "import time; time.sleep(15)"], **kwargs)
+            with self.assertRaisesRegex(engine.ClipFitError, "progress"):
+                engine._run([], self.out.parent, 1., lambda _: None, None)
 
     def test_preview_muted_camera_and_sped_up_video_audio(self):
         songs = [dict(music=self.camera, music_start=1., music_end=3., music_offset=1.5,

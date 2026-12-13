@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -56,6 +57,7 @@ _MUSIC_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
                 "wav,mp3,flac,aac," + _INPUT[-1]]
 _SHAPES = {"9:16": (9, 16), "16:9": (16, 9), "4:5": (4, 5), "1:1": (1, 1), "2:3": (2, 3)}
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_STALL_SECONDS = 120
 
 
 def tool_path(name: str) -> str:
@@ -232,17 +234,27 @@ def _run(args: list[str], work: Path, duration: float, update: Callable[[float],
             reader = threading.Thread(target=read_progress, daemon=True)
             reader.start()
             try:
+                best = -1
+                deadline = time.monotonic() + _STALL_SECONDS
                 while True:
                     _check_cancel(cancel)
+                    if time.monotonic() >= deadline:
+                        raise ClipFitError("Processing stopped making progress. Check your clips and free disk space, then try again.")
                     try:
                         stamp = events.get(timeout=0.12)
                     except queue.Empty:
                         continue
                     if stamp is None:
                         break
-                    if stamp.isdigit():
-                        update(min(1.0, int(stamp) / (1_000_000 * duration)))
-                proc.wait()
+                    if stamp.isdigit() and int(stamp) > best:
+                        best = int(stamp)
+                        deadline = time.monotonic() + _STALL_SECONDS
+                        update(min(1.0, best / (1_000_000 * duration)))
+                while proc.poll() is None:
+                    _check_cancel(cancel)
+                    if time.monotonic() >= deadline:
+                        raise ClipFitError("The encoder could not finish. Check available disk space and try again.")
+                    time.sleep(.025)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -351,7 +363,12 @@ def _mix_graph(sounds, duration, *, camera=None, gain=1., origin=0., stem=False)
                       f"afade=t=out:st={sound.fade_out_at:.6f}:d={sound.fade:.6f}")
         filters.append(chain+f",atrim=duration={length:.6f}[song{i}]")
         delay = sound.offset-origin
-        if delay >= 1/48000:
+        if 1/48000 <= delay <= 8:
+            # Short delays fit in a bounded sample buffer and need no second
+            # source or concat queue. Use sample units for exact placement.
+            filters.append(f"[song{i}]adelay={round(delay*48000)}S:all=1[placed{i}]")
+            labels.append(f"[placed{i}]")
+        elif delay > 8:
             # Stream a silent lead-in instead of holding delayed samples in memory.
             filters.append(f"anullsrc=r=48000:cl=stereo:d={delay:.6f},{_STEREO}[lead{i}]")
             filters.append(f"[lead{i}][song{i}]concat=n=2:v=0:a=1[placed{i}]")
@@ -423,6 +440,22 @@ def _audio_plan(details: _Source, duration: float, music: Path | None,
     if work is not None:
         sounds = _reduce_tracks(sounds, work, cancel)
     return _mix_graph(sounds, duration, camera=camera, gain=original_volume)
+
+
+def _prepare_mix(video_input, inputs, audio_map, work, duration, rate, update, cancel):
+    """Keep camera audio and delayed songs out of the video muxer's queues."""
+    codec = ["-c:a", "aac", "-ac", "2", "-b:a", str(rate)]
+    if not audio_map:
+        return inputs, ["-an"]
+    if not inputs or "-filter_complex" not in audio_map:
+        return inputs, [*audio_map, *codec]
+    # On Windows, a full video queue can block the same demuxer that amix
+    # needs for its next audio packet. Mix once, then copy the final AAC on
+    # every encoding attempt. This also avoids a large uncompressed file.
+    mixed = work / "soundtrack.m4a"
+    _run([*video_input, *inputs, "-vn", *audio_map, "-t", f"{duration:.6f}",
+          *codec, str(mixed)], work, duration, update, cancel)
+    return [*_INPUT, "-i", str(mixed)], ["-map", "1:a:0", "-c:a", "copy"]
 
 
 def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
@@ -502,22 +535,24 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
                 return EncodeResult(dest, copied, info.duration, passthrough=True)
             if video_rate < 24_000:
                 raise ClipFitError("This clip is too long for the selected limit. Trim it or use a larger size.")
+            video_input = [*_INPUT, "-ss", f"{start:.6f}", "-i", str(path)]
+            mixing = bool(extra_inputs)
+            extra_inputs, audio = _prepare_mix(
+                video_input, extra_inputs, audio_map, work, duration, audio_rate,
+                lambda f: report(.08*f), cancel)
             for attempt in range(3):
                 # Reduce dimensions when there are too few bits to represent
                 # all source pixels. Preserve portrait/landscape orientation.
                 edge = min(1920, max(320, int(math.sqrt(video_rate / 0.85))))
                 vf = _shape_filter(aspect, fit, edge) + ",format=yuv420p"
-                video_input = [*_INPUT, "-ss", f"{start:.6f}", "-i", str(path)]
                 common = ["-t", f"{duration:.6f}", "-map", f"0:{details.video}", "-vf", vf,
                           "-c:v", "libx264", "-threads", "4", "-preset", "fast",
                           "-b:v", str(video_rate), "-passlogfile", "clipfit-pass",
                           "-map_metadata", "-1", "-map_chapters", "-1"]
-                base = 1 - 0.15 ** attempt
+                base = 1 - (.92 if mixing else 1.) * 0.15 ** attempt
                 span = 0.85 * (1 - base)
                 _run([*video_input, *common, "-an", "-pass", "1", "-f", "null", os.devnull],
                      work, duration, lambda f: report(base + span * 0.30 * f), cancel)
-                audio = ([*audio_map, "-c:a", "aac", "-ac", "2",
-                          "-b:a", str(audio_rate)] if audio_map else ["-an"])
                 _run([*video_input, *extra_inputs, *common, *audio,
                       "-pass", "2", "-movflags", "+faststart", str(staged)],
                      work, duration, lambda f: report(base + span * (0.30 + 0.70 * f)), cancel)

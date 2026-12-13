@@ -490,12 +490,14 @@ def _join_proxy(work, first_segment, destination, length, size, report, cancel, 
     inputs, audio_map = engine._audio_plan(
         engine._inspect(first_segment), length, track, music_start, music_end,
         music_volume, original_volume, music_offset, songs=songs, work=work, cancel=cancel)
-    audio = [*audio_map, "-c:a", "aac", "-ac", "2", "-b:a", "128k"] if audio_map else ["-an"]
+    video_input = ["-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "clips.txt"]
+    inputs, audio = engine._prepare_mix(
+        video_input, inputs, audio_map, work, length, 128000, lambda f: report(.88 + .065*f), cancel)
     staged = work / "playback.mp4"
-    args = ["-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "clips.txt",
+    args = [*video_input,
             *inputs, "-map", "0:v:0", "-c:v", "copy", *audio, "-map_metadata", "-1",
             "-map_chapters", "-1", str(staged)]
-    engine._run(args, work, length, lambda f: report(.88 + .11*f), cancel)
+    engine._run(args, work, length, lambda f: report(.945 + .045*f), cancel)
     info = engine.probe(staged)
     if (abs(info.duration-length) > max(.1, .002*length)
             or (info.width, info.height) != size or info.has_audio != bool(audio_map)):
