@@ -96,6 +96,29 @@ def prepare_drop(sources, temp, stop, *, photo_duration=5.0, accept_audio=True):
     return clips, audio, skipped
 
 
+WORKSPACES = {
+    "Editing": (True, True, False),
+    "Wide preview": (False, False, False),
+    "Tall timeline": (True, True, True),
+}
+
+
+def timeline_height(window_height, scale, tall=False):
+    standard = min(round(252 * scale),
+                   max(round(190 * min(scale, 1.25)), round(window_height * .31)))
+    if not tall:
+        return standard
+    # Grow the editing surface without squeezing out the viewer.
+    return max(standard, min(round(410 * scale), round(window_height * .48),
+                             window_height - round(210 * min(scale, 1.5))))
+
+
+def preview_edge(view_width, view_height, frame_width, frame_height):
+    """Fit a paused preview to the viewer's physical pixels, up to 2K."""
+    fitted = min(view_width / frame_width, view_height / frame_height)
+    return max(50, min(2048, int(fitted * max(frame_width, frame_height))))
+
+
 def window_sizes(width, height, scale):
     """Native pixel sizes: reserve space for the Windows title bar and taskbar."""
     available = max(1, width - round(36 * scale)), max(1, height - round(94 * scale))
@@ -117,6 +140,9 @@ class Studio:
         root.geometry(f"{size[0]}x{size[1]}")
         self.bin_width = round(324 * self.scale)
         self.inspector_width = round(264 * self.scale)
+        self.show_library=tk.BooleanVar(root,value=True)
+        self.show_inspector=tk.BooleanVar(root,value=True)
+        self.tall_timeline=tk.BooleanVar(root,value=False)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.clips,self.overlays,self.music=[],[],{}
         self.layers,self.songs=[],[]
@@ -295,13 +321,29 @@ class Studio:
         top.pack(fill='x',pady=(0,6))
         self.name=label(top,'Preview',10,self.colors.INK,True,width=1)
         self.name.pack(side='left',fill='x',expand=True)
+        self.view_menu=tk.Menu(top,tearoff=0)
+        for mode in WORKSPACES:
+            self.view_menu.add_command(label=mode,command=lambda value=mode:self.apply_workspace(value))
+        self.view_menu.add_separator()
+        self.view_menu.add_checkbutton(label="Media panel",variable=self.show_library,command=self.arrange_workspace)
+        self.view_menu.add_checkbutton(label="Inspector panel",variable=self.show_inspector,command=self.arrange_workspace)
+        self.view_menu.add_checkbutton(label="Taller timeline",variable=self.tall_timeline,command=self.arrange_workspace)
+        self.view_button=button(top,"View  ▾",lambda:self.view_menu.tk_popup(
+            self.view_button.winfo_rootx(),self.view_button.winfo_rooty()+self.view_button.winfo_height()))
+        self.view_button.pack(side='right',padx=(4,0))
         self.fit_button=button(top,'Fit',lambda:self.reframe('fit'),'Light')
         self.fill_button=button(top,'Crop to fill',lambda:self.reframe('fill'),'Light')
         self.control=tk.Frame(mid,bg=self.colors.PAPER)
         self.control.pack(fill='x',side='bottom',pady=(6,0))
-        self.playbtn=button(self.control,'Play',self.play,'Action',width=5)
+        transport=tk.Frame(self.control,bg=self.colors.PAPER)
+        transport.pack(side='left')
+        self.prev_frame_button=button(transport,'Prev',lambda:self.step_frame(-1),'Tool',width=4)
+        self.prev_frame_button.pack(side='left',padx=(0,3))
+        self.playbtn=button(transport,'Play',self.play,'Action',width=5)
         self.playbtn.pack(side='left')
-        self.clock=label(self.control,'00:00 / 00:00',9,self.colors.MUTED)
+        self.next_frame_button=button(transport,'Next',lambda:self.step_frame(1),'Tool',width=4)
+        self.next_frame_button.pack(side='left',padx=(3,0))
+        self.clock=label(self.control,'00:00 / 00:00',9,self.colors.MUTED,width=1)
         self.bigbutton=button(self.control,'Full',self.fullscreen)
         self.bigbutton.pack(side='right')
         self.clock.pack(side='left',padx=8, fill='x', expand=True)
@@ -343,10 +385,33 @@ class Studio:
                 for control, _ in self.extra_tools:
                     control.pack(side="left", padx=1, before=self.more_btn)
 
-        height = min(round(252 * self.scale),
-                     max(round(190 * min(self.scale, 1.25)), round(e.height * .31)))
-        if int(self.timeline_area["height"]) != height:
-            self.timeline_area.configure(height=height)
+        self.resize_timeline(e.height)
+
+    def resize_timeline(self, height):
+        target=timeline_height(height,self.scale,self.tall_timeline.get())
+        if int(self.timeline_area["height"]) != target:
+            self.timeline_area.configure(height=target)
+
+    def apply_workspace(self, name):
+        library, inspector, tall=WORKSPACES[name]
+        self.show_library.set(library)
+        self.show_inspector.set(inspector)
+        self.tall_timeline.set(tall)
+        self.arrange_workspace()
+
+    def arrange_workspace(self):
+        rows=((self.library,self.show_library,0,self.bin_width),
+              (self.inspector,self.show_inspector,2,self.inspector_width))
+        for panel, state, column, width in rows:
+            visible=bool(state.get()) and not self.full
+            (panel.grid if visible else panel.grid_remove)()
+            self.body.columnconfigure(column,minsize=width if visible else 0)
+        self.resize_timeline(self.root.winfo_height())
+
+    def step_frame(self, direction):
+        if not self.clips or self.busy:
+            return
+        self.seek(self.position+direction/sequence.FPS)
 
     def resize(self,_):
         self.draw()
@@ -361,19 +426,13 @@ class Studio:
         self.root.attributes('-fullscreen',self.full)
         self.bigbutton.configure(text="Exit full" if self.full else "Full")
         if self.full:
-            self.library.grid_remove()
-            self.inspector.grid_remove()
             self.header.pack_forget()
             self.timeline_area.pack_forget()
-            self.body.columnconfigure(0,minsize=0)
-            self.body.columnconfigure(2,minsize=0)
         else:
-            self.library.grid()
-            self.inspector.grid()
-            self.body.columnconfigure(0,minsize=self.bin_width)
-            self.body.columnconfigure(2,minsize=self.inspector_width)
             self.header.pack(before=self.body,fill='x')
             self.timeline_area.pack(before=self.body,side='bottom',fill='x',padx=9)
+        # Leaving full screen restores the user's workspace, not always both panels.
+        self.arrange_workspace()
 
     def _bindings(self):
         keys={'<Control-o>':self.choose,'<Control-s>':self.save,'<Control-i>':lambda:self.choose(True),
@@ -381,7 +440,7 @@ class Studio:
               '<Control-y>':self.redo,'<Control-Return>':lambda:self.render('export'),
               '<Control-m>':self.add_song,'<Control-comma>':self.show_settings,'<F11>':self.fullscreen,'<space>':self.play,
               '<Delete>':self.remove,'<Escape>':self.escape,
-              '<Left>':lambda:self.seek(self.position-1/30),'<Right>':lambda:self.seek(self.position+1/30)}
+              '<Left>':lambda:self.step_frame(-1),'<Right>':lambda:self.step_frame(1)}
         def key(e,func):
             widget_class=e.widget.winfo_class()
             if widget_class in ('TButton','Button') and e.keysym=='space':
@@ -402,7 +461,7 @@ class Studio:
         messagebox.showinfo("Editing shortcuts",
             "Ctrl+O    Add media\nCtrl+I     Insert at playhead\nCtrl+B    Split\nCtrl+D    Duplicate\n"
             "Ctrl+M    Add or trim music\nCtrl+,    Settings\nCtrl+Z    Undo\nCtrl+Y    Redo\n"
-            "Space    Play or pause\nF11        Full screen\nCtrl+S    Save project\nCtrl+Enter    Export MP4\n\n"
+            "Space    Play or pause\nLeft/Right    Previous or next frame\nF11        Full screen\nCtrl+S    Save project\nCtrl+Enter    Export MP4\n\n"
             "Drag the ends of a clip to trim. Drag the middle of a clip to move it.",parent=self.root)
 
     def say(self,text):
@@ -534,7 +593,7 @@ class Studio:
         self.show_selection()
         self.root.title("ClipFit Free   ·   "+(self.path.stem if self.path else 'Untitled project'))
         self.update_stats()
-        for b in (self.preview_btn,self.export,self.playbtn):
+        for b in (self.preview_btn,self.export,self.playbtn,self.prev_frame_button,self.next_frame_button):
             b.state(['!disabled'] if self.clips else ['disabled'])
         self.seek(self.position)
 
@@ -813,22 +872,28 @@ class Studio:
         if self.locked('video'):return
         still=self.prefs.photo_seconds
         self.work("Reading media…", lambda stop: prepare_import(paths, self.temp, stop, photo_duration=still),
-                  lambda result: self.finish_import(result, lambda clips: self.accept(clips, insert, example)))
+                  lambda result: self.finish_import(result, lambda clips: self.accept(clips, insert, example),
+                                                    atomic=insert))
 
-    def finish_import(self, result, accept):
+    def finish_import(self, result, accept, *, atomic=False):
         clips, skipped = result
+        if atomic and skipped:
+            # Inserting is a single edit: never shift an existing cut with a partial batch.
+            self.report_import(0, skipped, message="No clips inserted. Your timeline is unchanged.")
+            return
         if clips:
             accept(clips)
         self.report_import(len(clips), skipped)
 
-    def report_import(self, accepted, skipped):
+    def report_import(self, accepted, skipped, *, message=None):
         if skipped:
-            message = f"Imported {accepted}; skipped {len(skipped)}."
+            message = message or f"Imported {accepted}; skipped {len(skipped)}."
             self.say(message)
             details = "\n".join(f"{name}: {reason}" for name, reason in skipped[:5])
             if len(skipped) > 5:
                 details += f"\n…and {len(skipped) - 5} more."
-            messagebox.showwarning("ClipFit Free", f"{message}\n\n{details}", parent=self.root)
+            dialog = messagebox.showwarning if accepted else messagebox.showerror
+            dialog("ClipFit Free", f"{message}\n\n{details}", parent=self.root)
 
     def accept(self,batch,insert=False,example=False):
         if not batch:return
@@ -1065,7 +1130,7 @@ class Studio:
 
     def show_time(self):
         self.tracks.seek(self.position)
-        self.clock.configure(text=f"{stamp(round(self.position,1))}  /  {stamp(round(self.total,1))}")
+        self.clock.configure(text=f"{stamp(self.position)}  /  {stamp(round(self.total,1))}")
         if self.clips:
             i,_=project.locate(self.clips,self.position)
             self.name.configure(text=self.clips[i]['path'].name)
@@ -1080,7 +1145,7 @@ class Studio:
         w,h=first['width'],first['height']
         if first['rotate'] in (90,270):w,h=h,w
         x,y=engine._SHAPES.get(self.aspect,(w,h))
-        edge=max(50,min(1440,int(min(self.canvas.winfo_width()/x,self.canvas.winfo_height()/y)*max(x,y))))
+        edge=preview_edge(self.canvas.winfo_width(),self.canvas.winfo_height(),x,y)
         self.request=(self.revision,i,round(at,4),self.position,edge,self.aspect,self.fit.get(),(w,h))
         if self.request in self.frames:
             self.frames.move_to_end(self.request)

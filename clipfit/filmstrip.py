@@ -13,7 +13,12 @@ from . import engine
 WIDTH, HEIGHT, GAP = 104, 58, 2
 
 
-def visible_tiles(left, right, first_visible, last_visible, start, end):
+def tile_size(scale):
+    scale = max(1., min(float(scale), 2.5))
+    return round(WIDTH * scale), round(HEIGHT * scale)
+
+
+def visible_tiles(left, right, first_visible, last_visible, start, end, *, width=WIDTH, gap=GAP):
     """Yield (tile origin, drawn left, drawn width, source timestamp).
 
     Positions are anchored to the full block, not the viewport. The source
@@ -23,17 +28,17 @@ def visible_tiles(left, right, first_visible, last_visible, start, end):
     if span <= 0 or end <= start or last_visible <= first_visible:
         return
     origin = round(left) + 2
-    stride = WIDTH + GAP
+    stride = width + gap
     index = max(0, (first_visible - origin) // stride)
     while True:
         x = origin + index * stride
         if x >= last_visible:
             break
         x0 = max(x, first_visible)
-        count = min(x + WIDTH, last_visible) - x0
+        count = min(x + width, last_visible) - x0
         if count > 0:
             # Clip the sample footprint to the original block (not the screen).
-            center = min(right, x + min(WIDTH, max(0, right - x)) / 2)
+            center = min(right, x + min(width, max(0, right - x)) / 2)
             pos = min(1, max(0, (center - left) / span))
             tick = max(.001, min(.1, (end - start) * stride / span / 8))
             at = start + floor((end - start) * pos / tick) * tick
@@ -41,17 +46,20 @@ def visible_tiles(left, right, first_visible, last_visible, start, end):
         index += 1
 
 
-def decode_tile(path, at):
-    frame = engine.thumbnail(path, at=at, width=208)
+def decode_tile(path, at, size=(WIDTH, HEIGHT)):
+    # Decode at the correct density rather than enlarging a low-resolution tile.
+    frame = engine.thumbnail(path, at=at, width=max(size)*2)
     with Image.open(BytesIO(frame)) as image:
-        return ImageOps.fit(image.convert("RGB"), (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+        return ImageOps.fit(image.convert("RGB"), size, Image.Resampling.LANCZOS)
 
 
 class Filmstrip:
     """One decoder, latest viewport only, and a bounded LRU of Tk images."""
 
-    def __init__(self, tracks):
+    def __init__(self, tracks, size=(WIDTH, HEIGHT)):
         self.tracks = tracks
+        self.size = size
+        self.capacity = max(32, min(160, 8_000_000 // (size[0] * size[1] * 4)))
         self.visible = {}
         self.cache = OrderedDict()
         self.result = queue.SimpleQueue()
@@ -88,7 +96,7 @@ class Filmstrip:
         def worker():
             frame = None
             try:
-                frame = decode_tile(key[0], key[1])
+                frame = decode_tile(key[0], key[1], self.size)
             except (engine.ClipFitError, OSError, ValueError, Image.DecompressionBombError):
                 pass
             finally:
@@ -109,7 +117,7 @@ class Filmstrip:
         self.running = None
         self.cache[key] = (ImageTk.PhotoImage(decoded, master=self.tracks)
                            if decoded is not None else None)
-        while len(self.cache) > max(160, len(self.visible) + 16):
+        while len(self.cache) > max(self.capacity, len(self.tracks._film_on_canvas) + 16):
             # Do not evict an image while the current canvas uses it.
             keep = self.tracks._film_on_canvas
             oldest = next((item for item in self.cache if item not in keep), None)

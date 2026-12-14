@@ -8,6 +8,8 @@ ClipFit Free is a local video editor and MP4 compressor for Windows x64. Combine
 
 Open **Settings** (Ctrl+, or the gear on narrow windows) for Appearance, Editing, and Export. Choose a theme, turn timeline thumbnails on or off, change the length of newly imported photos, and set the starting frame shape, fit and maximum file size for new projects. ClipFit saves these choices on this PC, separately from project files.
 
+Choose **View → Wide preview** to hide the Media and Inspector panels, or **View → Tall timeline** to see more tracks. **Editing** restores the standard layout. Step one frame at a time with **Prev / Next** or the **Left / Right** arrow keys.
+
 [Watch the editing walkthrough](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Editing-Demo.mp4) · [Play the exported short](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Demo-Export.mp4)
 
 On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) page, choose the Windows x64 portable ZIP for your version. Extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX is for Microsoft Partner Center. Microsoft Store certification has not been confirmed.
@@ -56,6 +58,7 @@ There is no preset track count. Preview and export times depend on the computer,
 | Split / duplicate | Ctrl+B / Ctrl+D |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Play or pause / full screen | Space / F11 |
+| Previous / next frame | Left / Right |
 | Settings | Ctrl+, |
 | Save project / export MP4 | Ctrl+S / Ctrl+Enter |
 

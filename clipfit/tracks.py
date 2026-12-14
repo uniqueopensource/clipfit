@@ -12,8 +12,9 @@ import tkinter as tk
 from tkinter import font, ttk
 
 from . import engine
-from .appearance import colors
-from .filmstrip import Filmstrip, visible_tiles
+from .appearance import colors, display_scale
+from .filmstrip import WIDTH, Filmstrip, tile_size, visible_tiles
+from .sequence import FPS
 from .timeline import stamp
 
 
@@ -93,7 +94,10 @@ class Tracks(tk.Frame):
         self._scrub_timer = None
         self._scrub_time = None
         self._film_on_canvas = set()
-        self.filmstrip = Filmstrip(self)
+        self.scale = display_scale(self)
+        self.tile_size = tile_size(self.scale)
+        self.tile_gap = max(2, round(2 * self.scale))
+        self.filmstrip = Filmstrip(self, self.tile_size)
         self.thumbnails_visible = True
         # Fetch waveforms only when their tracks are on screen. A single
         # worker and bounded cache avoid bursts of processes while scrolling.
@@ -168,7 +172,8 @@ class Tracks(tk.Frame):
         self.redraw()
 
     def _layout_rows(self, available):
-        self._visible = min(self._count, max(1, (available - 35) // 31))
+        self._visible = min(self._count, max(1,
+            (available - round(35 * self.scale)) // round(31 * self.scale)))
         limit = self._count-self._visible
         if limit and not self.scroll.winfo_manager():
             self.scroll.pack(side="right", fill="y", before=self.canvas, pady=(self.ruler, 14))
@@ -373,12 +378,13 @@ class Tracks(tk.Frame):
             self._caption(a+10, (top+bottom)//2, b-a-20, Path(path).name, self.colors.INK)
             return
         for x, x0, count, at in visible_tiles(
-                block.left, block.right, a + 1, b - 1, block.start, block.end):
-            if clip.get("photo"):
+                block.left, block.right, a + 1, b - 1, block.start, block.end,
+                width=self.tile_size[0], gap=self.tile_gap):
+            if clip.get("photo") and self.tile_size[0] == WIDTH:
                 source = poster
             else:
-                # An imported replacement of the same filename gets a new image identity.
-                key = path, at, str(poster)
+                # Reuse one crisp tile for a photo; videos use the actual time.
+                key = path, 0. if clip.get("photo") else at, str(poster)
                 source = self.filmstrip.frame(key)
                 if source is not None:
                     self._film_on_canvas.add(key)
@@ -486,12 +492,12 @@ class Tracks(tk.Frame):
         self._ruler()
         c.create_text(16, self.ruler//2, text="Timeline", font=self.labels,
                       fill=self.colors.INK, anchor="w")
-        gap = 4
+        gap = round(4 * self.scale)
         available = c.winfo_height()-self.ruler-15
         self._layout_rows(available)
         height = available-gap*self._visible
         vid_h = (round(height*.42) if self._visible == 2 else
-                 min(60, round(height*1.38/(self._visible+1.38))))
+                 min(round(60 * self.scale), round(height*1.38/(self._visible+1.38))))
         vt = self.ruler
         self._lane(vt, vid_h, "video", "Video", None if self.clips else "Import a video to start editing")
         first = max(0, bisect_right(self._starts, self.offset)-1)
@@ -773,7 +779,7 @@ class Tracks(tk.Frame):
         if not self.enabled or not self.duration:
             return
         key = event.keysym.lower()
-        step = 1 if event.state & 1 else .1
+        step = 1 if event.state & 1 else 1 / FPS
         if key in ("prior", "next"):
             self._vertical("scroll", -1 if key == "prior" else 1, "pages")
         elif key in ("i", "o") and not event.state & 4:
