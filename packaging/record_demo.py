@@ -168,6 +168,20 @@ class Film:
                 shot.paste(capture(w),self.origin(w))
         return shot
 
+    def check_button_labels(self):
+        # Capture the real Windows window; an existing widget can still have
+        # a blank visual label. Test inside the button, away from its border.
+        shot = self.screen()
+        for button in (self.app.export, self.app.view_button, self.app.playbtn):
+            x, y = self.origin(button)
+            w, h = button.winfo_width(), button.winfo_height()
+            inner = shot.crop((x + 9, y + 7, x + w - 9, y + h - 7))
+            pixels = inner.getcolors(maxcolors=w * h)
+            base = max(pixels)[1]
+            contrasting = sum(n for n, px in pixels
+                              if sum(abs(a-b) for a,b in zip(px, base)) > 180)
+            assert contrasting > 20, f"Button text not visible: {button.cget('text')}"
+
     def frame(self,image,repeats=1):
         out = self.banner.copy()
         out.paste(image,(0,0))
@@ -228,6 +242,7 @@ class Film:
             self.click(control(app.library,"+ Add media"))
         self.ready()
         assert len(app.clips)==2 and app.display_image
+        self.check_button_labels()
         self.hold(1.8)
         self.chapter("VIEW   WORKSPACE","Use Wide preview when you want more room for the picture.")
         app.view_menu.invoke("Wide preview")
@@ -274,6 +289,7 @@ class Film:
         dialog.apply()
         self.update()
         assert app.appearance.mode=="Dark"
+        self.check_button_labels()
         self.hold(1.8)
         dialog = app.show_settings()
         dialog.theme_buttons["System"].invoke()

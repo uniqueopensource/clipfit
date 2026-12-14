@@ -59,13 +59,18 @@ class DisplayTests(unittest.TestCase):
                     a, b = sorted(luminance(colors.get(c, c)) for c in (foreground, background))
                     self.assertGreaterEqual((b + .05) / (a + .05), 4.5)
 
-    def test_stretchable_faces_have_clean_match_at_corners_and_center(self):
-        for mode in ("Light", "Dark"):
-            p = appearance._palette(mode)
-            for radius in (7, 9, 10, 14):
-                tile = appearance._button_face(p["PAPER"], p["ACTION"], radius)
-                self.assertEqual(tile.getpixel((0, 0)), ImageColor.getrgb(p["PAPER"]))
-                self.assertEqual(tile.getpixel((radius, radius)), ImageColor.getrgb(p["ACTION"]))
+    def test_button_styles_preserve_the_toolkit_label_and_focus(self):
+        layout = [("Button.border", {"children": [("Button.focus", {
+            "children": [("Button.label", {})]
+        })]})]
+        handle = MagicMock()
+        handle.layout.side_effect = lambda *args: layout if len(args) == 1 else None
+        root = MagicMock()
+        with patch.object(appearance.ttk, "Style", return_value=handle):
+            appearance._styles(root, SimpleNamespace(**appearance._palette("Dark")))
+        for style in ("Action", "White", "Tool", "Primary"):
+            handle.layout.assert_any_call(style + ".TButton", layout)
+        handle.element_create.assert_not_called()
 
     def test_rail_and_toolbar_remain_accessible_after_resize(self):
         try:

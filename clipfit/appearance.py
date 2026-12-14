@@ -9,9 +9,6 @@ import tkinter as tk
 from tkinter import ttk
 from types import SimpleNamespace
 
-from PIL import Image, ImageDraw, ImageTk
-
-
 MODES = ("System", "Light", "Dark")
 # Keep each UI color distinct within a theme so a live control can be
 # recolored in either direction without replacing it or losing text/focus.
@@ -54,33 +51,6 @@ def enable_system_dpi():
 def display_scale(root):
     """Tk scales point fonts itself; scale pixel geometry alongside them."""
     return max(1., root.winfo_fpixels("1i") / 96)
-
-
-def _button_face(background, fill, radius):
-    """A small stretchable background. Text and keyboard focus stay native."""
-    side = 2 * radius + 2
-    im = Image.new("RGB", (side * 4, side * 4), background)
-    ImageDraw.Draw(im).rounded_rectangle((0, 0, im.width-1, im.height-1),
-                                         radius=radius * 4, fill=fill)
-    return im.resize((side, side), Image.Resampling.LANCZOS)
-
-
-def _rounded_button(root, style, name, normal, hover, p):
-    # Keep one set of faces per palette, not one per control or theme switch.
-    if not hasattr(root, "_clipfit_faces"):
-        root._clipfit_faces = {}
-    element = "ClipFit" + name + p.PAPER[1:]
-    if element not in root._clipfit_faces:
-        radius = round(7 * display_scale(root))
-        images = [ImageTk.PhotoImage(_button_face(p.PAPER, fill, radius), master=root)
-                  for fill in (normal, hover, p.LANE)]
-        style.element_create(element, "image", images[0], ("disabled", images[2]),
-                             ("pressed", images[1]), ("active", images[1]),
-                             border=radius, padding=1, sticky="nsew")
-        root._clipfit_faces[element] = images
-    # Retain the clam focus, padding and label elements, replacing just the border.
-    _, layout = style.layout("TButton")[0]
-    style.layout(name + ".TButton", [(element, layout)])
 
 
 def _palette(mode):
@@ -158,17 +128,15 @@ def _styles(root, p):
         ("Tab", p.PAPER, p.MUTED, p.SOFT), ("Selected", p.LAVENDER, p.ACCENT, p.LAVENDER),
     ):
         style = name + ".TButton"
-        try:
-            _rounded_button(root, s, name, bg, hover, p)
-        except tk.TclError:
-            # Older Tk builds may not support all image element options.
-            s.layout(style, s.layout("TButton"))
+        # Keep the standard text and focus elements. A bitmap face made
+        # the labels disappear in real Windows captures.
+        s.layout(style, s.layout("TButton"))
         compact = name in ("Primary", "Secondary", "Tool", "Tab", "Selected")
         padding = (2 if name in ("Tab", "Selected") else 6, 6) if compact else (10, 7)
         weight = "bold" if name in ("Action", "Primary", "Selected") else "normal"
         s.configure(style, padding=padding, font=("Segoe UI", 9 if compact else 10, weight),
                     background=bg, foreground=fg, bordercolor=bg, lightcolor=bg,
-                    darkcolor=bg, focuscolor=fg)
+                    darkcolor=bg, focuscolor=fg, borderwidth=1, relief="flat")
         s.map(style, background=[("disabled", p.LANE), ("active", hover)],
               foreground=[("disabled", p.TICK)], focuscolor=[("focus", fg)])
     for name in ("TEntry", "TCombobox", "Header.TCombobox", "Bin.TCombobox"):
