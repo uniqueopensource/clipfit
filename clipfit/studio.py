@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 from uuid import uuid4
 
 from PIL import Image, ImageOps, ImageTk
-from . import captions, engine, preferences, project, sequence, soundtools, stock
+from . import captions, engine, media_import, preferences, project, sequence, soundtools, stock
 from .icons import icon
 from .inspector import Inspector
 from .library_panel import LibraryPanel
@@ -42,34 +42,50 @@ def thumbnail(path):
         return ImageOps.fit(im.convert('RGB'),(104,58),Image.Resampling.LANCZOS)
 
 
-def prepare(sources, temp, *, photo_duration=5.0):
+def prepare(sources, temp, *, photo_duration=5.0, stop=None):
     results=[]
     for path in sources:
-        path=Path(path).resolve()
-        is_photo=path.suffix.lower() in project.PHOTOS
-        if is_photo:
-            target=temp/(uuid4().hex[:6]+' '+path.stem+'.mp4')
-            project.photo_clip(path, target, duration=photo_duration)
+        engine._check_cancel(stop)
+        path=media_import.local_media_path(path)
+        kind=media_import.image_kind(path)
+        original=path.name
+        if kind in ("still", "animation"):
+            target=temp/(uuid4().hex[:8]+' '+path.stem[:80]+'.mp4')
+            if kind=="still":
+                project.photo_clip(path, target, duration=photo_duration)
+            else:
+                media_import.animation_clip(path, target, stop)
             path=target
         clip=project.new_clip(path)
-        if is_photo:
-            clip.update(photo=True,generated=True)
+        if kind in ("still", "animation"):
+            clip.update(photo=(kind=="still"), generated=True, source=original)
         results.append((clip,thumbnail(path)))
     return results
 
 
 def prepare_import(sources, temp, stop, *, photo_duration=5.0):
+    clips, _, skipped = prepare_drop(sources, temp, stop, photo_duration=photo_duration,
+                                     accept_audio=False)
+    return clips, skipped
+
+
+def prepare_drop(sources, temp, stop, *, photo_duration=5.0, accept_audio=True):
     """Accept readable selections without losing them when a sibling fails."""
-    clips, skipped = [], []
+    clips, audio, skipped = [], [], []
     for source in sources:
         if stop.is_set():
             raise engine.Cancelled("Import cancelled.")
         try:
-            clips.extend(prepare((source,), temp, photo_duration=photo_duration))
+            clips.extend(prepare((source,), temp, photo_duration=photo_duration, stop=stop))
         except engine.Cancelled:
             raise
         except (engine.ClipFitError, OSError, ValueError, subprocess.SubprocessError,
                 Image.DecompressionBombError) as exc:
+            if accept_audio:
+                duration = media_import.audio_only_duration(source)
+                if duration is not None:
+                    audio.append((Path(source).resolve(), duration))
+                    continue
             # Include the selected filename but not an entire directory or raw command.
             message = str(exc) if isinstance(exc, engine.ClipFitError) else (
                 "Could not read this video or photo. Check that the file is complete."
@@ -77,7 +93,7 @@ def prepare_import(sources, temp, stop, *, photo_duration=5.0):
             skipped.append((Path(source).name, message))
     if stop.is_set():
         raise engine.Cancelled("Import cancelled.")
-    return clips, skipped
+    return clips, audio, skipped
 
 
 def window_sizes(width, height, scale):
@@ -170,7 +186,7 @@ class Studio:
         self.menu=tk.Menu(head,tearoff=0)
         for name,callback in [('New project',self.new),('Open project…',self.open_project),
                 ('Save project',self.save),('Save project as…',lambda:self.save(True)),
-                ('Add videos and photos…',self.choose),('Insert at playhead…',lambda:self.choose(True)),
+                ('Add media…',self.choose),('Insert at playhead…',lambda:self.choose(True)),
                 ('Save current frame…',self.snapshot),('Keyboard shortcuts',self.help)]:
             self.menu.add_command(label=name,command=callback)
         b=button(head,'Project  ▾',lambda:self.menu.tk_popup(b.winfo_rootx(),b.winfo_rooty()+b.winfo_height()))
@@ -384,7 +400,7 @@ class Studio:
 
     def help(self):
         messagebox.showinfo("Editing shortcuts",
-            "Ctrl+O    Add videos and photos\nCtrl+I     Insert at playhead\nCtrl+B    Split\nCtrl+D    Duplicate\n"
+            "Ctrl+O    Add media\nCtrl+I     Insert at playhead\nCtrl+B    Split\nCtrl+D    Duplicate\n"
             "Ctrl+M    Add or trim music\nCtrl+,    Settings\nCtrl+Z    Undo\nCtrl+Y    Redo\n"
             "Space    Play or pause\nF11        Full screen\nCtrl+S    Save project\nCtrl+Enter    Export MP4\n\n"
             "Drag the ends of a clip to trim. Drag the middle of a clip to move it.",parent=self.root)
@@ -739,21 +755,59 @@ class Studio:
 
     @staticmethod
     def video_and_photo_patterns():
-        return engine.VIDEO_PATTERNS + " " + " ".join("*" + suffix for suffix in sorted(project.PHOTOS))
+        return engine.VIDEO_PATTERNS + " " + " ".join(
+            "*" + suffix for suffix in sorted(media_import.PHOTO_EXTENSIONS))
 
     def choose(self,insert=False):
-        if self.locked("video"):return
-        paths=filedialog.askopenfilenames(parent=self.root,title="Insert here" if insert else "Add videos or photos",
-            filetypes=[("Videos and photos", self.video_and_photo_patterns()), ("All files", "*")])
-        if paths:self.add_files(paths,insert)
+        if self.busy or (insert and self.locked("video")):return
+        visual = self.video_and_photo_patterns()
+        patterns = visual if insert else visual + " " + engine.MUSIC_PATTERNS
+        paths=filedialog.askopenfilenames(parent=self.root,title="Insert here" if insert else "Add media",
+            filetypes=[("Videos and photos" if insert else "Media files", patterns), ("All files", "*")])
+        if paths:
+            if insert:self.add_files(paths, True)
+            else:self.add_media(paths)
 
     def drop(self,e):
         paths=self.root.tk.splitlist(e.data)
         if not self.busy and paths:
-            if len(paths)==1 and Path(paths[0]).suffix.lower() in engine.MUSIC_EXTENSIONS:
-                self.add_song(Path(paths[0]))
-            else:self.add_files(paths)
+            self.add_media(paths)
         return "copy"
+
+    def add_media(self, paths):
+        still, at = self.prefs.photo_seconds, self.position
+        self.work("Reading media…", lambda stop: prepare_drop(paths, self.temp, stop, photo_duration=still),
+                  lambda result: self.finish_drop(result, at))
+
+    def finish_drop(self, result, at):
+        clips, audio, skipped = result
+        if clips and self.locked('video'):
+            skipped.extend((clip.get('source', Path(clip['path']).name), "The main video track is locked.")
+                           for clip, _ in clips)
+            clips = []
+        # Attach audio to the project only after any new visual clips are in place.
+        if clips:
+            self.accept(clips)
+        if audio and not self.clips:
+            skipped.extend((path.name, "Add a video or photo before adding audio.") for path, _ in audio)
+            audio = []
+        if audio:
+            self.add_dropped_audio(audio, at)
+        self.report_import(len(clips)+len(audio), skipped)
+
+    def add_dropped_audio(self, audio, at):
+        self.record()
+        offset=min(at, max(0., self.total-.05))
+        for path, duration in audio:
+            song=dict(music=path, music_offset=offset, music_start=0., music_end=duration, music_volume=.7)
+            if self.music.get('music') or 'music' in self.locks:
+                self.songs.append(song)
+                self.selected=('song',len(self.songs)-1)
+            else:
+                self.music=dict(self.music, **song)
+                self.selected=('music',0)
+        self.changed()
+        self.say(f"Added {len(audio)} audio track{'s' if len(audio)!=1 else ''}.")
 
     def add_files(self,paths,insert=False,example=False):
         if self.locked('video'):return
@@ -765,8 +819,11 @@ class Studio:
         clips, skipped = result
         if clips:
             accept(clips)
+        self.report_import(len(clips), skipped)
+
+    def report_import(self, accepted, skipped):
         if skipped:
-            message = f"Imported {len(clips)}; could not read {len(skipped)}."
+            message = f"Imported {accepted}; skipped {len(skipped)}."
             self.say(message)
             details = "\n".join(f"{name}: {reason}" for name, reason in skipped[:5])
             if len(skipped) > 5:

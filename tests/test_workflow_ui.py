@@ -56,7 +56,7 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.addCleanup(self.shutdown)
         self.root.geometry("1100x720")
         self.root.update()
-        self.press(self.app.library.body, "+ Add videos")
+        self.press(self.app.library.body, "+ Add media")
         self.wait()
         self.assertEqual(self.app.clips[0]["path"], self.movie)
 
@@ -93,7 +93,7 @@ class DesktopWorkflowTests(unittest.TestCase):
         unreadable.write_bytes(b"This is not a complete MP4.")
         original = list(self.app.clips)
         self.filedialog.askopenfilenames.return_value = (str(unreadable), str(self.movie))
-        self.press(self.app.library.body, "+ Add videos")
+        self.press(self.app.library.body, "+ Add media")
         self.wait()
         self.assertEqual(self.app.clips[:1], original)
         self.assertEqual(self.app.clips[1]["path"], self.movie)

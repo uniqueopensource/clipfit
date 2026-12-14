@@ -12,7 +12,7 @@ Open **Settings** (Ctrl+, or the gear on narrow windows) for Appearance, Editing
 
 On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) page, choose the Windows x64 portable ZIP for your version. Extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX is for Microsoft Partner Center. Microsoft Store certification has not been confirmed.
 
-1. Choose **+ Add videos** or drop videos and photos into the editor. To add a clip between two scenes, move the playhead and choose **Insert here**.
+1. Choose **+ Add media** or drop videos, photos, and audio into the editor. To add a clip between two scenes, move the playhead and choose **Insert here**.
 2. Drag a clip's edges to trim it. The timeline shows frames from the positions they represent. Drag across the ruler to scrub, or press **Space** to play or pause. Use **Split** to cut at the playhead and **Undo** to reverse the last edit.
 3. Choose a shape in the top bar. **Fit** keeps the whole picture with padding. **Crop to fill** trims the edges to fill the frame.
 4. Choose a maximum size in MB and select **Preview 5s** to check a short sample in your video player. If you need more detail, shorten the edit or increase the size.
@@ -20,7 +20,9 @@ On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) 
 
 ## Import formats
 
-The bundled Windows build supports common local video containers including MP4, MOV, MKV, WebM, AVI, MPEG and WMV. It can decode AV1, including 4K AV1 MP4, without relying on the graphics card. If a valid file has an unusual extension, choose **All files**. ClipFit keeps the videos and photos it can import and names any files it could not read. Damaged files, protected media and playlists are not supported.
+ClipFit reads local media by its contents, not just its filename. Use **All files** to select media with an unusual extension. It supports common video containers such as MP4, MOV, MKV, WebM, AVI, MPEG and WMV, and decodes 4K AV1 without relying on the graphics card. Photos can include JPEG, PNG, WebP, BMP, TIFF, AVIF, ICO and JPEG 2000. Animated GIFs, PNGs and WebP files remain animated; some animated images are converted locally before editing.
+
+Drop a mixed batch to add the visual clips first and then each audio track. Audio needs a video or photo in the project. If one file cannot be opened, ClipFit keeps the imported clips and names what it skipped. Unreadable files, links, playlists, network shares, protected media and multipage images are not supported. HEIC and proprietary camera RAW are not supported import formats; use a local JPEG, PNG or MP4 copy. Exports are MP4.
 
 ## Add layers and sound
 

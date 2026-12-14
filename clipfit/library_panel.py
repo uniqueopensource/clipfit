@@ -5,7 +5,6 @@ from tkinter import ttk
 
 from . import stock
 from .icons import icon
-from .project import PHOTOS
 from .timeline import stamp
 from .appearance import colors, display_scale
 
@@ -224,11 +223,11 @@ class LibraryPanel(tk.Frame):
     def _media(self):
         row = tk.Frame(self.body, bg=self.colors.PAPER)
         row.pack(fill="x", pady=(0, 5))
-        _button(row, "+ Add videos", lambda: self._run("import"), True).pack(
+        _button(row, "+ Add media", lambda: self._run("import"), True).pack(
             side="left", fill="x", expand=True)
         _button(row, "Insert here", lambda: self._run("insert")).pack(side="right", padx=(5, 0))
         if not self.items:
-            self._explain("Choose one or more videos or photos.")
+            self._explain("Choose videos, photos, or audio.")
         if self.items:
             filters = tk.Frame(self.body, bg=self.colors.PAPER)
             filters.pack(fill="x", pady=(0, 6))
@@ -248,7 +247,7 @@ class LibraryPanel(tk.Frame):
             visible = []
             for path, c in items:
                 name = Path(c.get("source") or path)
-                photo = bool(c.get("photo") or c.get("is_photo") or name.suffix.lower() in PHOTOS)
+                photo = bool(c.get("photo") or c.get("is_photo"))
                 allowed = {"All files": True, "Photos": photo, "Videos": not photo,
                            "With audio": c["has_audio"], "Silent": not c["has_audio"]}
                 if allowed[self.filter.get()]:

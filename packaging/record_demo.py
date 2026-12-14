@@ -222,10 +222,10 @@ class Film:
     def edit(self,a,b,music):
         app = self.app
         track = app.tracks
-        self.chapter("01   IMPORT","Choose two videos with Add videos. File dialogs are skipped here.")
+        self.chapter("01   IMPORT","Choose two videos with Add media. File dialogs are skipped here.")
         self.hold(1.4)
         with patch.object(filedialog,"askopenfilenames",return_value=(str(a),str(b))):
-            self.click(control(app.library,"+ Add videos"))
+            self.click(control(app.library,"+ Add media"))
         self.ready()
         assert len(app.clips)==2 and app.display_image
         self.hold(1.8)

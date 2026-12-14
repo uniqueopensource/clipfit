@@ -16,7 +16,6 @@ from . import engine
 LAYOUTS = {"Original size": "original", "YouTube video   16:9": "16:9", "YouTube Shorts   9:16": "9:16",
            "Instagram Reels   9:16": "9:16", "Instagram Story   9:16": "9:16",
            "Instagram feed   4:5": "4:5", "Square post   1:1": "1:1", "Portrait   2:3":"2:3"}
-PHOTOS = {'.jpg', '.jpeg', '.png', '.bmp', '.webp'}
 DEFAULT = dict(speed=1.,effect='None',intensity=1.,rotate=0,flip=False,zoom=1.,fade=0.,
                brightness=0.,contrast=1.,volume=1.,transition='Cut')
 

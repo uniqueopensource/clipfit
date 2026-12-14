@@ -3,14 +3,14 @@ param(
     [string]$IdentityName = 'uniqueoss.ClipFitFree',
     [string]$Publisher = 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388',
     [string]$PublisherDisplayName = 'uniqueoss',
-    [string]$Version = '1.1.2.0'
+    [string]$Version = '1.1.3.0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Version -notmatch '^[1-9]\d*\.\d+\.\d+\.0$' -or [version]$Version -gt [version]'65535.65535.65535.0' -or
     (($Version.Split('.') | Where-Object { [int64]$_ -gt 65535 }).Count -gt 0)) {
-    throw 'Use a Store package version such as 1.1.2.0 with each field at most 65535.'
+    throw 'Use a Store package version such as 1.1.3.0 with each field at most 65535.'
 }
 $buildForStore = ($IdentityName -ne '' -or $Publisher -ne '' -or $PublisherDisplayName -ne '')
 if ($buildForStore -and (!$IdentityName -or !$Publisher -or !$PublisherDisplayName)) {
@@ -23,7 +23,7 @@ if (!(Test-Path build/windows-tools/sources/dav1d.tar.gz) -or !(Test-Path build/
 $env:PATH = (Resolve-Path 'build/windows-tools/bin').Path + ';' + $env:PATH
 python -m pip install -r packaging/requirements-windows.txt
 python packaging/test-desktop.py
-python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all tkinterdnd2 --hidden-import PIL._imagingtk --hidden-import PIL._imagingft --hidden-import PIL.WebPImagePlugin --icon packaging/assets/icon.ico --name ClipFit launcher.py
+python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all tkinterdnd2 --hidden-import PIL._imagingtk --hidden-import PIL._imagingft --hidden-import PIL.WebPImagePlugin --hidden-import PIL.AvifImagePlugin --hidden-import PIL.TiffImagePlugin --hidden-import PIL.Jpeg2KImagePlugin --icon packaging/assets/icon.ico --name ClipFit launcher.py
 $app = 'dist/ClipFit'
 Copy-Item 'build/windows-tools/*' $app -Recurse -Force
 New-Item -Type Directory -Path "$app/assets" -Force | Out-Null
@@ -62,6 +62,16 @@ try {
     if (!$test.WaitForExit(120000)) { Stop-Process -Id $test.Id -Force; throw 'Frozen AV1 test timed out.' }
     if ($test.ExitCode -ne 0 -or !(Test-Path $converted)) { throw 'Frozen AV1 export failed.' }
     & $ffmpeg -v error -xerror -i $converted -map 0:v:0 -map 0:a:0 -f null -
+    # Exercise the image plugins inside the frozen executable, not just the
+    # build's Python environment. The fixture's name is deliberately wrong.
+    $photo = Join-Path $testRoot 'AVIF named JPG.jpg'
+    $animation = Join-Path $testRoot 'Animated WebP.webp'
+    python -c "import sys; from PIL import Image; a=Image.new('RGB',(42,32),'red'); b=Image.new('RGB',(42,32),'blue'); a.save(sys.argv[1],format='AVIF'); a.save(sys.argv[2],format='WEBP',save_all=True,append_images=[b],duration=[240,360],loop=0)" $photo $animation
+    foreach ($entry in @(@{ Path=$photo; Type='photo' }, @{ Path=$animation; Type='animation' })) {
+        $importTest = Start-Process -FilePath "$app/ClipFit.exe" -ArgumentList @('--self-test-import',"`"$($entry.Path)`"",$entry.Type) -PassThru -WindowStyle Hidden
+        if (!$importTest.WaitForExit(120000)) { Stop-Process -Id $importTest.Id -Force; throw 'Frozen file import timed out.' }
+        if ($importTest.ExitCode -ne 0) { throw "Frozen $($entry.Type) import failed." }
+    }
     $scene = Join-Path $testRoot 'Sunset on the lake.mp4'
     & $ffmpeg -v error -i packaging/assets/Sample.png -vf "zoompan=z='1+on/3600':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=750:s=1280x720:fps=25" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -crf 12 $scene
     # Exercise the same executable with an empty project, then with the
