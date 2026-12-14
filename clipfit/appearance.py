@@ -9,32 +9,78 @@ import tkinter as tk
 from tkinter import ttk
 from types import SimpleNamespace
 
+from PIL import Image, ImageDraw, ImageTk
+
 
 MODES = ("System", "Light", "Dark")
 # Keep each UI color distinct within a theme so a live control can be
 # recolored in either direction without replacing it or losing text/focus.
 _PAIRS = {
     #                Light      Dark
-    "BG":         ("#f4f5fa", "#11131b"),
-    "PAPER":      ("#ffffff", "#1c1f2c"),
-    "SOFT":       ("#f4f4fc", "#292d40"),
-    "INK":        ("#191b32", "#f2f3fc"),
-    "MUTED":      ("#575e75", "#b5bdd5"),
-    "BORDER":     ("#d6d9e5", "#41475e"),
-    "LINE":       ("#e2e5ee", "#393e54"),
-    "ACCENT":     ("#514dcc", "#bab2ff"),
-    "LAVENDER":   ("#eeedff", "#38355e"),
-    "ACTION":     ("#504cc9", "#6954d7"),
-    "HOVER":      ("#413cb3", "#5744c4"),
+    "BG":         ("#e8ecf2", "#101114"),
+    "PAPER":      ("#ffffff", "#1c1e23"),
+    "SOFT":       ("#f1f3f7", "#2d3038"),
+    "INK":        ("#141b29", "#f5f6fa"),
+    "MUTED":      ("#4d5b70", "#b8bfcd"),
+    "BORDER":     ("#ccd4e0", "#494e5c"),
+    "LINE":       ("#e0e5ee", "#373b44"),
+    "ACCENT":     ("#3342bc", "#b4bcff"),
+    "LAVENDER":   ("#e9edff", "#323961"),
+    "ACTION":     ("#384ad6", "#4858d1"),
+    "HOVER":      ("#293bb2", "#3847b5"),
     "WARN":       ("#934000", "#ffbc82"),
     "ERROR":      ("#b22646", "#ff94aa"),
-    "PINK":       ("#ce457d", "#ff97c6"),
-    "TEAL":       ("#0d7d93", "#6ed7e8"),
-    "LANE":       ("#f1f3f9", "#262a3a"),
-    "TICK":       ("#939ab1", "#79839d"),
-    "FILM":       ("#dcdff4", "#45486a"),
+    "PINK":       ("#ac3569", "#ff97c6"),
+    "TEAL":       ("#00687c", "#6ed7e8"),
+    "LANE":       ("#f3f5f9", "#272a30"),
+    "TICK":       ("#637084", "#939db0"),
+    "FILM":       ("#d4ddf8", "#3e4669"),
     "SELECTION":  ("#c5c4fa", "#5b5197"),
 }
+
+
+def enable_system_dpi():
+    """Opt in before either Tk root is created. Tk 8.6 uses a single DPI."""
+    if sys.platform == "win32":
+        import ctypes
+        try:
+            # The packaged process or its host may already be DPI aware.
+            # Don't request per-monitor mode without handling WM_DPICHANGED.
+            ctypes.windll.user32.SetProcessDPIAware()
+        except (AttributeError, OSError):
+            pass
+
+
+def display_scale(root):
+    """Tk scales point fonts itself; scale pixel geometry alongside them."""
+    return max(1., root.winfo_fpixels("1i") / 96)
+
+
+def _button_face(background, fill, radius):
+    """A small stretchable background. Text and keyboard focus stay native."""
+    side = 2 * radius + 2
+    im = Image.new("RGB", (side * 4, side * 4), background)
+    ImageDraw.Draw(im).rounded_rectangle((0, 0, im.width-1, im.height-1),
+                                         radius=radius * 4, fill=fill)
+    return im.resize((side, side), Image.Resampling.LANCZOS)
+
+
+def _rounded_button(root, style, name, normal, hover, p):
+    # Keep one set of faces per palette, not one per control or theme switch.
+    if not hasattr(root, "_clipfit_faces"):
+        root._clipfit_faces = {}
+    element = "ClipFit" + name + p.PAPER[1:]
+    if element not in root._clipfit_faces:
+        radius = round(7 * display_scale(root))
+        images = [ImageTk.PhotoImage(_button_face(p.PAPER, fill, radius), master=root)
+                  for fill in (normal, hover, p.LANE)]
+        style.element_create(element, "image", images[0], ("disabled", images[2]),
+                             ("pressed", images[1]), ("active", images[1]),
+                             border=radius, padding=1, sticky="nsew")
+        root._clipfit_faces[element] = images
+    # Retain the clam focus, padding and label elements, replacing just the border.
+    _, layout = style.layout("TButton")[0]
+    style.layout(name + ".TButton", [(element, layout)])
 
 
 def _palette(mode):
@@ -107,13 +153,24 @@ def _styles(root, p):
     s = ttk.Style(root)
     for name, bg, fg, hover in (
         ("Action", p.ACTION, "white", p.HOVER), ("Light", p.SOFT, p.INK, p.LAVENDER),
-        ("White", p.PAPER, p.MUTED, p.SOFT), ("Tool", p.PAPER, p.INK, p.LAVENDER),
+        ("White", p.PAPER, p.INK, p.SOFT), ("Tool", p.PAPER, p.INK, p.LAVENDER),
+        ("Primary", p.ACTION, "white", p.HOVER), ("Secondary", p.SOFT, p.INK, p.LAVENDER),
+        ("Tab", p.PAPER, p.MUTED, p.SOFT), ("Selected", p.LAVENDER, p.ACCENT, p.LAVENDER),
     ):
         style = name + ".TButton"
-        s.configure(style, background=bg, foreground=fg, bordercolor=bg, lightcolor=bg,
+        try:
+            _rounded_button(root, s, name, bg, hover, p)
+        except tk.TclError:
+            # Older Tk builds may not support all image element options.
+            s.layout(style, s.layout("TButton"))
+        compact = name in ("Primary", "Secondary", "Tool", "Tab", "Selected")
+        padding = (2 if name in ("Tab", "Selected") else 6, 6) if compact else (10, 7)
+        weight = "bold" if name in ("Action", "Primary", "Selected") else "normal"
+        s.configure(style, padding=padding, font=("Segoe UI", 9 if compact else 10, weight),
+                    background=bg, foreground=fg, bordercolor=bg, lightcolor=bg,
                     darkcolor=bg, focuscolor=fg)
         s.map(style, background=[("disabled", p.LANE), ("active", hover)],
-              foreground=[("disabled", p.TICK)], bordercolor=[("focus", p.ACCENT)])
+              foreground=[("disabled", p.TICK)], focuscolor=[("focus", fg)])
     for name in ("TEntry", "TCombobox", "Header.TCombobox", "Bin.TCombobox"):
         s.configure(name, foreground=p.INK, background=p.SOFT, fieldbackground=p.PAPER,
                     insertcolor=p.INK, arrowcolor=p.ACCENT, bordercolor=p.BORDER,
@@ -224,6 +281,6 @@ class Appearance:
                 _update_widget(widget, changes, p)
         if changes and hasattr(self.studio, "split_button"):
             from .icons import icon
-            self.studio.scissors = icon("Split", True, 16, master=self.root)
+            self.studio.scissors = icon("Split", True, round(16 * display_scale(self.root)), master=self.root)
             self.studio.split_button.configure(image=self.studio.scissors)
         self.effective = mode

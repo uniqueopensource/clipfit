@@ -43,8 +43,9 @@ def new_clip(path):
                 width=info.width,height=info.height,has_audio=info.has_audio)
 
 
-def photo_clip(source, target):
-    """Turn an imported still into an editable five-second clip."""
+def photo_clip(source, target, *, duration=5.0):
+    """Turn an imported still into an editable clip."""
+    seconds = number(duration, 1.0, 30.0)
     with Image.open(source) as image:
         image=ImageOps.exif_transpose(image)
         image.thumbnail((1920,1920))
@@ -53,7 +54,7 @@ def photo_clip(source, target):
             photo=Path(tmp)/'photo.png'
             image.save(photo)
             subprocess.run([engine.tool_path('ffmpeg'),'-v','error','-nostdin','-loop','1',
-                            '-framerate','24','-i',str(photo),'-t','5','-vf',
+                            '-framerate','24','-i',str(photo),'-t',str(seconds),'-vf',
                             'pad=ceil(iw/2)*2:ceil(ih/2)*2','-pix_fmt','yuv420p','-c:v','libx264',
                             '-preset','veryfast','-crf','15',str(target)], check=True, timeout=60,
                            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))

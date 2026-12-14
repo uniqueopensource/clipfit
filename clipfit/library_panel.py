@@ -7,21 +7,15 @@ from . import stock
 from .icons import icon
 from .project import PHOTOS
 from .timeline import stamp
-from .appearance import colors
+from .appearance import colors, display_scale
 
 
 SECTIONS = ("Media", "Stock", "Audio", "Text", "Captions", "Effects", "Stickers", "Transition")
 
 
-def _button(parent, name, command, primary=False, **kw):
-    p = colors(parent)
-    return tk.Button(parent, text=name, command=command,
-                     font=("Segoe UI", 9, "bold" if primary else "normal"),
-                     bg=p.ACTION if primary else p.SOFT, fg="white" if primary else p.INK,
-                     activebackground=p.HOVER if primary else p.LAVENDER,
-                     activeforeground="white" if primary else p.INK, disabledforeground=p.TICK,
-                     highlightthickness=1, highlightbackground=p.PAPER, highlightcolor=p.ACCENT,
-                     cursor="hand2", bd=0, padx=4, pady=6, **kw)
+def _button(parent, name, command, primary=False):
+    style = "Primary.TButton" if primary else "Secondary.TButton"
+    return ttk.Button(parent, text=name, command=command, style=style, width=-1, cursor="hand2")
 
 
 def _short(text, n):
@@ -40,7 +34,10 @@ class LibraryPanel(tk.Frame):
         self.section = "Media"
         self._media_key = self._text_key = None
         self._posters = {}
-        self._icons = {(name, status): icon(name, active=status, size=19, master=self)
+        self.scale = display_scale(self)
+        self.icon_size = round(21 * self.scale)
+        self.compact_rail = False
+        self._icons = {(name, status): icon(name, active=status, size=self.icon_size, master=self)
                        for name in SECTIONS for status in (False, True)}
         self.sort = tk.StringVar(self, "Recent")
         self.filter = tk.StringVar(self, "All files")
@@ -51,15 +48,16 @@ class LibraryPanel(tk.Frame):
                   foreground=[("readonly", self.colors.MUTED)], background=[("readonly", self.colors.SOFT)],
                   selectforeground=[("readonly", self.colors.INK)], selectbackground=[("readonly", self.colors.SOFT)])
 
-        self.rail = tk.Frame(self, bg=self.colors.PAPER, width=64, height=320)
+        self.rail = tk.Frame(self, bg=self.colors.PAPER, width=round(72 * self.scale), height=320)
         self.rail.pack(side="left", fill="y")
         self.rail.grid_propagate(False)
+        self.rail.bind("<Configure>", self._fit_rail)
         self.rail.columnconfigure(0, weight=1)
         self.rail_items = {}
         for row, name in enumerate(SECTIONS):
             self.rail.rowconfigure(row, weight=1, uniform="tool")
             tool = tk.Button(self.rail, text=name, image=self._icons[name, False],
-                             compound="top", font=("Segoe UI", 8), bg=self.colors.PAPER,
+                             compound="top", font=("Segoe UI", 9), bg=self.colors.PAPER,
                              activebackground=self.colors.LAVENDER, activeforeground=self.colors.ACCENT, fg=self.colors.MUTED,
                              cursor="hand2", bd=0, padx=0, pady=0, highlightthickness=1,
                              highlightbackground=self.colors.PAPER, highlightcolor=self.colors.ACCENT,
@@ -72,7 +70,6 @@ class LibraryPanel(tk.Frame):
         header = tk.Frame(area, bg=self.colors.PAPER)
         header.pack(fill="x", padx=(10, 7), pady=(6, 3))
         self.camera = _button(header, "Camera", lambda: self._run("camera"))
-        self.camera.configure(pady=4)
         self.title = tk.Label(header, bg=self.colors.PAPER, fg=self.colors.INK, anchor="w",
                               font=("Segoe UI", 12, "bold"))
         self.title.pack(side="left", fill="x", expand=True)
@@ -87,13 +84,26 @@ class LibraryPanel(tk.Frame):
         self.body.bind("<Configure>", self._size)
         self.show("Media")
 
+    def _fit_rail(self, event):
+        # Keep the command names on short displays; remove only the images.
+        compact = event.height < len(SECTIONS) * round(43 * self.scale)
+        if self.compact_rail != compact:
+            self.compact_rail = compact
+            self._update_rail()
+
+    def _update_rail(self):
+        for name, tool in self.rail_items.items():
+            active = name == self.section
+            tool.configure(image="" if self.compact_rail else self._icons[name, active],
+                           bg=self.colors.LAVENDER if active else self.colors.PAPER,
+                           fg=self.colors.ACCENT if active else self.colors.MUTED)
+
     def refresh_theme(self):
         # Keep current images and scroll position, replacing only line icons.
         old = self._icons
-        self._icons = {(name, active): icon(name, active, 19, master=self)
+        self._icons = {(name, active): icon(name, active, self.icon_size, master=self)
                        for name, active in old}
-        for name, button in self.rail_items.items():
-            button.configure(image=self._icons[name, name == self.section])
+        self._update_rail()
         for row in self.body.winfo_children():
             for card in row.winfo_children():
                 if isinstance(card, tk.Button) and str(card["image"]) == str(old["Media", False]):
@@ -138,7 +148,7 @@ class LibraryPanel(tk.Frame):
 
     def _enable_children(self, parent):
         for child in parent.winfo_children():
-            if isinstance(child, tk.Button):
+            if isinstance(child, (tk.Button, ttk.Button)):
                 child.configure(state="normal" if self.enabled else "disabled")
             elif isinstance(child, ttk.Combobox):
                 child.configure(state="readonly" if self.enabled else "disabled")
@@ -161,10 +171,7 @@ class LibraryPanel(tk.Frame):
         if section not in SECTIONS:
             return
         self.section = section
-        for name, tool in self.rail_items.items():
-            active = name == section
-            tool.configure(image=self._icons[name, active],
-                           bg=self.colors.LAVENDER if active else self.colors.PAPER, fg=self.colors.ACCENT if active else self.colors.MUTED)
+        self._update_rail()
         self._build()
         self.viewport.yview_moveto(0)
 
@@ -183,7 +190,7 @@ class LibraryPanel(tk.Frame):
             self._enable_children(self.body)
 
     def _explain(self, text, bold=False):
-        tk.Label(self.body, text=text, justify="left", wraplength=208, anchor="w",
+        tk.Label(self.body, text=text, justify="left", wraplength=round(208 * self.scale), anchor="w",
                  bg=self.colors.PAPER, fg=self.colors.INK if bold else self.colors.MUTED,
                  font=("Segoe UI", 9, "bold" if bold else "normal")).pack(
                      fill="x", pady=(4, 5), padx=2)
@@ -220,7 +227,8 @@ class LibraryPanel(tk.Frame):
         _button(row, "+ Add videos", lambda: self._run("import"), True).pack(
             side="left", fill="x", expand=True)
         _button(row, "Insert here", lambda: self._run("insert")).pack(side="right", padx=(5, 0))
-        self._explain("Select multiple videos or photos.")
+        if not self.items:
+            self._explain("Choose one or more videos or photos.")
         if self.items:
             filters = tk.Frame(self.body, bg=self.colors.PAPER)
             filters.pack(fill="x", pady=(0, 6))
@@ -250,7 +258,7 @@ class LibraryPanel(tk.Frame):
                 self._explain("Click a clip to add it again.")
             else:
                 self._explain("No matches. Choose All files to see every clip.")
-        if len(self.items) < 5:
+        if not self.items:
             self._explain("Try a background", bold=True)
             self._backgrounds()
 
@@ -315,9 +323,12 @@ class LibraryPanel(tk.Frame):
         grid.pack(fill="x")
         grid.columnconfigure((0, 1, 2), weight=1, uniform="symbol")
         for i, symbol in enumerate("♥★●✓→✦◆☀♫↑▲✚"):
-            b = _button(grid, symbol, lambda v=symbol: self._run("sticker", v))
-            b.configure(font=("Segoe UI Symbol", 20),
-                        fg=(self.colors.PINK, self.colors.ACCENT, self.colors.TEAL)[i%3])
+            b = tk.Button(grid, text=symbol, command=lambda v=symbol: self._run("sticker", v),
+                          font=("Segoe UI Symbol", 20), bd=0, padx=4, pady=6, cursor="hand2",
+                          bg=self.colors.SOFT, activebackground=self.colors.LAVENDER,
+                          highlightthickness=1, highlightbackground=self.colors.PAPER,
+                          highlightcolor=self.colors.ACCENT, disabledforeground=self.colors.TICK,
+                          fg=(self.colors.PINK, self.colors.ACCENT, self.colors.TEAL)[i%3])
             b.grid(row=i//3, column=i%3, sticky="ew", padx=2, pady=2)
 
     def _transition(self):

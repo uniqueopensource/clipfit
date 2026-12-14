@@ -257,7 +257,7 @@ class ClipFitApp:
     def choose(self):
         if not self.busy:
             selected = filedialog.askopenfilename(parent=self.root, title="Choose a video",
-                filetypes=[("Video files", "*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.mts *.m2ts *.mpg *.mpeg *.wmv"),
+                filetypes=[("Video files", engine.VIDEO_PATTERNS),
                            ("All files", "*")])
             if selected:
                 self.load(Path(selected))

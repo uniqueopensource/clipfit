@@ -7,7 +7,7 @@ from tkinter import ttk
 import unittest
 from unittest.mock import MagicMock, patch
 
-from clipfit import appearance
+from clipfit import appearance, preferences
 from clipfit.studio import Studio
 
 
@@ -19,6 +19,9 @@ class AppearanceTests(unittest.TestCase):
         pref = patch.object(appearance, "preference_path", return_value=self.path)
         pref.start()
         self.addCleanup(pref.stop)
+        settings = patch.object(preferences, 'preference_path', return_value=self.path.with_name('preferences.json'))
+        settings.start()
+        self.addCleanup(settings.stop)
 
     def test_atomic_save_invalid_input_and_fallback(self):
         self.assertEqual(appearance.read_mode(), "System")
@@ -67,7 +70,9 @@ class AppearanceTests(unittest.TestCase):
             preview = app.canvas["bg"]
             original = app.header["bg"]
             app.limit.set("25")
-            app.settings.invoke("Dark")
+            dialog = app.show_settings()
+            dialog.theme_buttons["Dark"].invoke()
+            dialog.apply()
             app.root.update()
             self.assertEqual(appearance.read_mode(), "Dark")
             self.assertEqual(app.appearance.effective, "Dark")
@@ -78,13 +83,17 @@ class AppearanceTests(unittest.TestCase):
             self.assertEqual(ttk.Style(app.root).lookup("TEntry", "foreground"), app.colors.INK)
             app.library.show("Audio")
             self.assertEqual(app.library.rail_items["Audio"]["fg"], app.colors.ACCENT)
-            app.settings.invoke("Light")
+            dialog = app.show_settings()
+            dialog.theme_buttons["Light"].invoke()
+            dialog.apply()
             app.root.update()
             self.assertEqual(app.header["bg"], original)
             system.return_value = "Dark"
             app.appearance.refresh()
             self.assertEqual(app.appearance.effective, "Light")
-            app.settings.invoke("System")
+            dialog = app.show_settings()
+            dialog.theme_buttons["System"].invoke()
+            dialog.apply()
             self.assertEqual(app.appearance.effective, "Dark")
             system.return_value = "Light"
             app.appearance.refresh()

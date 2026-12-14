@@ -88,6 +88,20 @@ class DesktopWorkflowTests(unittest.TestCase):
                 return
         self.fail("Missing button: " + label)
 
+    def test_import_batch_keeps_valid_media_and_names_unreadable_file(self):
+        unreadable = self.folder / "Incomplete recording.mp4"
+        unreadable.write_bytes(b"This is not a complete MP4.")
+        original = list(self.app.clips)
+        self.filedialog.askopenfilenames.return_value = (str(unreadable), str(self.movie))
+        self.press(self.app.library.body, "+ Add videos")
+        self.wait()
+        self.assertEqual(self.app.clips[:1], original)
+        self.assertEqual(self.app.clips[1]["path"], self.movie)
+        self.messagebox.showwarning.assert_called_once()
+        self.assertIn("Incomplete recording.mp4", self.messagebox.showwarning.call_args.args[1])
+        self.assertIn("Imported 1", self.app.status.cget("text"))
+        self.assertIn(("All files", "*"), self.filedialog.askopenfilenames.call_args.kwargs["filetypes"])
+
     def test_tool_rail_filters_transitions_captions_and_snapshot(self):
         app = self.app
         rail = app.library.rail_items

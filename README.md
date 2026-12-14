@@ -1,4 +1,4 @@
-# ClipFit Free 1.1.1
+# ClipFit Free
 
 ClipFit Free is a local video editor and MP4 compressor for Windows x64. Combine clips, mix music and choose a maximum export size. ClipFit checks the finished file against that limit before saving it. A 10 MB limit means 10,000,000 bytes.
 
@@ -6,17 +6,21 @@ ClipFit Free is a local video editor and MP4 compressor for Windows x64. Combine
 
 ## Start editing
 
-Use **Settings → System, Light or Dark** to choose your theme. System follows the Windows app color mode. ClipFit saves the preference on this PC and keeps it separate from your projects. On narrow windows, use the gear beside Project.
+Open **Settings** (Ctrl+, or the gear on narrow windows) for Appearance, Editing, and Export. Choose a theme, turn timeline thumbnails on or off, change the length of newly imported photos, and set the starting frame shape, fit and maximum file size for new projects. ClipFit saves these choices on this PC, separately from project files.
 
 [Watch the editing walkthrough](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Editing-Demo.mp4) · [Play the exported short](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Demo-Export.mp4)
 
 On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) page, choose the Windows x64 portable ZIP for your version. Extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX is for Microsoft Partner Center. Microsoft Store certification has not been confirmed.
 
 1. Choose **+ Add videos** or drop videos and photos into the editor. To add a clip between two scenes, move the playhead and choose **Insert here**.
-2. Drag a clip's edges to trim it. Drag the middle to rearrange clips. Select **Split** to cut at the playhead or **Undo** to reverse your last edit.
+2. Drag a clip's edges to trim it. The timeline shows frames from the positions they represent. Drag across the ruler to scrub, or press **Space** to play or pause. Use **Split** to cut at the playhead and **Undo** to reverse the last edit.
 3. Choose a shape in the top bar. **Fit** keeps the whole picture with padding. **Crop to fill** trims the edges to fill the frame.
 4. Choose a maximum size in MB and select **Preview 5s** to check a short sample in your video player. If you need more detail, shorten the edit or increase the size.
 5. Select **Export MP4** and choose a new filename. Check the size shown after export, then select **Open video**.
+
+## Import formats
+
+The bundled Windows build supports common local video containers including MP4, MOV, MKV, WebM, AVI, MPEG and WMV. It can decode AV1, including 4K AV1 MP4, without relying on the graphics card. If a valid file has an unusual extension, choose **All files**. ClipFit keeps the videos and photos it can import and names any files it could not read. Damaged files, protected media and playlists are not supported.
 
 ## Add layers and sound
 
@@ -50,12 +54,13 @@ There is no preset track count. Preview and export times depend on the computer,
 | Split / duplicate | Ctrl+B / Ctrl+D |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Play or pause / full screen | Space / F11 |
+| Settings | Ctrl+, |
 | Save project / export MP4 | Ctrl+S / Ctrl+Enter |
 
 ## Run from source
 
 1. Install Python 3.12 with Tcl/Tk and the Windows Python launcher.
-2. Install FFmpeg with FFprobe, libx264 and AAC support. Put both tools on PATH or place their executables in a `bin` folder beside `launcher.py`.
+2. Install FFmpeg with FFprobe, libx264, AAC and software AV1 decoding (libdav1d). Put both tools on PATH or place their executables in a `bin` folder beside `launcher.py`.
 3. Run `py -3 -m pip install Pillow==12.2.0 tkinterdnd2==0.4.3` and launch **Start-ClipFit.cmd**.
 
 Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. The media tests generate local footage and examine the result. Some checks require a graphical desktop or Windows speech components. To exercise the packaged app's export check from source, run `py -3 launcher.py --self-test input.mp4 fresh-output.mp4 1000000`.

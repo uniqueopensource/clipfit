@@ -19,7 +19,7 @@ def _listen(source, start, length, volume):
     try:
         result = subprocess.run(
             [engine.tool_path("ffmpeg"), "-nostdin", "-v", "error",
-             "-protocol_whitelist", "file", "-format_whitelist", "mp3,wav,mov,flac,ogg,aac",
+             *engine._MUSIC_INPUT,
              "-ss", f"{start:.6f}", "-i", str(source), "-t", f"{length:.6f}",
              "-map", "0:a:0", "-vn", "-af", f"volume={volume:.3f}",
              "-ar", "44100", "-ac", "2", "-map_metadata", "-1",
@@ -144,7 +144,7 @@ class MusicDialog(tk.Toplevel):
     def choose(self):
         selected = filedialog.askopenfilename(
             parent=self, title="Import music",
-            filetypes=[("Music files", "*.mp3 *.wav *.m4a *.flac *.ogg *.aac")])
+            filetypes=[("Music files", engine.MUSIC_PATTERNS), ("All files", "*")])
         if selected:
             self.load(Path(selected))
 

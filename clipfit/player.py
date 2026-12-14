@@ -53,6 +53,8 @@ class _AudioOut:
 
         self.handle = ptr()
         self.buffers = deque()
+        self.pause = function("Pause", ptr)
+        self.restart = function("Restart", ptr)
         self.reset = function("Reset", ptr)
         self.close = function("Close", ptr)
         self.prepare = function("PrepareHeader", ptr, ctypes.POINTER(_Buffer), uint)
@@ -105,17 +107,16 @@ class _Session:
         self.lock = threading.Lock()
         self.processes = set()
         self.frames = queue.Queue(maxsize=4)
-        self.clock = None
+        self.clock = self.paused_at = self.device = None
         self.index = 0
         self.last_frame = time.monotonic()
         self.eof = False
 
     @contextmanager
     def pipe(self, args, *, video=False):
-        before = ["-noaccurate_seek"] if video else []
         cmd = [engine.tool_path("ffmpeg"), "-nostdin", "-v", "error", "-threads", "2",
-               "-filter_threads", "2", *engine._INPUT, "-ss", f"{self.start:.6f}",
-               *before, "-i", str(self.path), "-t", f"{self.duration:.6f}", *args, "pipe:1"]
+               "-filter_threads", "2", *engine._INPUT, *engine._seek(self.start, keyframe=video),
+               "-i", str(self.path), "-t", f"{self.duration:.6f}", *args, "pipe:1"]
         with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, creationflags=engine._NO_WINDOW) as proc:
             try:
@@ -142,6 +143,14 @@ class _Session:
                 except OSError:
                     pass
 
+    def pause_audio(self, paused):
+        # Serialize handle access with the audio worker releasing the device.
+        with self.lock:
+            if self.device is None:
+                return True
+            command = self.device.pause if paused else self.device.restart
+            return command(self.device.handle) == 0
+
     def sound(self, stream):
         args = ["-map", f"0:{stream}", "-vn", "-af", f"aresample={_HZ}:async=1:first_pts=0",
                 "-ac", "2", "-ar", str(_HZ), "-f", "s16le"]
@@ -152,6 +161,8 @@ class _Session:
                     return
                 device = _AudioOut()
                 try:
+                    with self.lock:
+                        self.device = device
                     self.sound_ready.set()
                     self.started.wait()
                     while chunk and not self.stop.is_set():
@@ -159,6 +170,8 @@ class _Session:
                         chunk = pipe.read(_CHUNK)
                     device.drain(self.stop)
                 finally:
+                    with self.lock:
+                        self.device = None
                     device.shutdown()
         except (OSError, subprocess.SubprocessError, engine.ClipFitError):
             # Silent playback remains available without a Windows audio device.
@@ -217,15 +230,58 @@ class Player:
 
     @property
     def playing(self):
-        return self._session is not None
+        return self._session is not None and self._session.paused_at is None
+
+    def pause(self):
+        """Freeze picture and sound. Release idle decoders after a short pause."""
+        if not self.playing:
+            return
+        session = self._session
+        if session.clock is None or not session.pause_audio(True):
+            # Startup, or a device without native pause: resume by seeking.
+            self.stop()
+            return
+        session.paused_at = time.monotonic()
+        if self._timer:
+            self.root.after_cancel(self._timer)
+        self._timer = self.root.after(15000, self._expire, session, session.paused_at)
+
+    def _expire(self, session, paused_at):
+        if self._session is session and session.paused_at == paused_at:
+            self._timer = None
+            self.stop()
+
+    def _resume(self, path, start, end, width, height):
+        session = self._session
+        if session is None or session.paused_at is None:
+            return False
+        displayed = session.start + (session.index - 1) / _FPS
+        if (session.path != path or (width, height) != (session.width, session.height)
+                or not math.isclose(start, displayed, rel_tol=0, abs_tol=1e-6)
+                or not math.isclose(end, session.start + session.duration, rel_tol=0, abs_tol=1e-6)
+                or not session.pause_audio(False)):
+            return False
+        # Neither the A/V clock nor the frame-stall watchdog includes paused time.
+        delay = time.monotonic() - session.paused_at
+        session.clock += delay
+        session.last_frame += delay
+        session.paused_at = None
+        self.root.after_cancel(self._timer)
+        self._timer = self.root.after(1, self._tick, session)
+        return True
 
     def play(self, path: Path, start: float, end: float, width: int, height: int):
-        self.stop()
         if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+            self.stop()
             self.on_error("Select a valid playback range.")
             return
-        session = _Session(Path(path).resolve(), start, end, max(2, min(1920, int(width))),
-                           max(2, min(1920, int(height))))
+        path = Path(path).resolve()
+        width = max(2, min(1920, int(width)))
+        height = max(2, min(1920, int(height)))
+        if self._resume(path, start, end, width, height):
+            return
+        self.stop()
+        session = _Session(path, start, end, width, height)
         self._session = session
         threading.Thread(target=session.decode, daemon=True).start()
         self._timer = self.root.after(8, self._tick, session)
@@ -239,7 +295,7 @@ class Player:
             self._timer = None
 
     def _tick(self, session):
-        if self._session is not session:
+        if self._session is not session or not self.playing:
             return
         self._timer = None
         now = time.monotonic()
@@ -281,5 +337,5 @@ class Player:
                 session.clock = session.last_frame
                 session.started.set()
             self.on_frame(self._image, session.start + (session.index - 1) / _FPS)
-        if self._session is session:
+        if self._session is session and self.playing:
             self._timer = self.root.after(10, self._tick, session)

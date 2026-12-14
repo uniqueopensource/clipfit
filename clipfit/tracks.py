@@ -13,6 +13,7 @@ from tkinter import font, ttk
 
 from . import engine
 from .appearance import colors
+from .filmstrip import Filmstrip, visible_tiles
 from .timeline import stamp
 
 
@@ -77,7 +78,10 @@ class Tracks(tk.Frame):
                                 highlightthickness=0, borderwidth=0)
         self.canvas.pack(fill="both", expand=True)
         self.labels = font.Font(self, family="Segoe UI", size=9, weight="bold")
-        self.tiny = font.Font(self, family="Segoe UI", size=8)
+        self.tiny = font.Font(self, family="Segoe UI", size=9)
+        self.left = max(106, self.labels.measure("Music 99") + 52)
+        self.ruler = max(31, self.tiny.metrics("linespace") + 15)
+        self.tick_spacing = max(96, self.tiny.measure("00:00:00.0") + 25)
         self.clips, self.overlays = [], []
         self.music, self.photos, self._tiles = {}, {}, {}
         self.selected = None
@@ -86,6 +90,11 @@ class Tracks(tk.Frame):
         self.enabled = True
         self.blocks = []
         self.drag = None
+        self._scrub_timer = None
+        self._scrub_time = None
+        self._film_on_canvas = set()
+        self.filmstrip = Filmstrip(self)
+        self.thumbnails_visible = True
         # Fetch waveforms only when their tracks are on screen. A single
         # worker and bounded cache avoid bursts of processes while scrolling.
         self._wave_running = None
@@ -108,7 +117,14 @@ class Tracks(tk.Frame):
     def refresh_theme(self):
         self.redraw()
 
+    def set_thumbnails_visible(self, enabled):
+        if self.thumbnails_visible != bool(enabled):
+            self.thumbnails_visible = bool(enabled)
+            self.redraw()
+
     def destroy(self):
+        self.filmstrip.close()
+        self._cancel_scrub()
         if self._poll_id:
             self.after_cancel(self._poll_id)
             self._poll_id = None
@@ -207,6 +223,7 @@ class Tracks(tk.Frame):
         self.enabled = bool(enabled)
         if not enabled:
             self.drag = None
+            self._cancel_scrub()
             self.canvas.delete("ghost")
             self.canvas.configure(cursor="")
 
@@ -250,9 +267,27 @@ class Tracks(tk.Frame):
         else:
             self._draw_head()
 
-    def _scrub(self, t):
+    def _scrub(self, t, *, coalesce=False):
         self.seek(t)
-        self.on_seek(self.head)
+        if not coalesce:
+            self._cancel_scrub()
+            self.on_seek(self.head)
+            return
+        self._scrub_time = self.head
+        if self._scrub_timer is None:
+            self._scrub_timer = self.after(24, self._deliver_scrub)
+
+    def _deliver_scrub(self):
+        self._scrub_timer = None
+        target, self._scrub_time = self._scrub_time, None
+        if target is not None and self.enabled:
+            self.on_seek(target)
+
+    def _cancel_scrub(self):
+        if self._scrub_timer is not None:
+            self.after_cancel(self._scrub_timer)
+            self._scrub_timer = None
+        self._scrub_time = None
 
     def _draw_head(self):
         c = self.canvas
@@ -268,7 +303,7 @@ class Tracks(tk.Frame):
 
     def _ruler(self):
         c = self.canvas
-        spacing = self._span / max(2, self._width // 93)
+        spacing = self._span / max(2, self._width // self.tick_spacing)
         power = 10 ** math.floor(math.log10(spacing))
         major = next(n * power for n in (1, 2, 5, 10) if n*power >= spacing)
         minor = major / 5
@@ -276,8 +311,8 @@ class Tracks(tk.Frame):
             x = round(self.xpos(i*minor))
             c.create_line(x, self.ruler - (11 if i % 5 == 0 else 6), x, self.ruler-2,
                           fill=self.colors.TICK if i % 5 == 0 else self.colors.BORDER)
-            if i % 5 == 0 and x+56 < self.left+self._width:
-                c.create_text(x+8, 11, text=stamp(i*minor), anchor="w", font=self.tiny, fill=self.colors.MUTED)
+            if i % 5 == 0 and x+12+self.tiny.measure(stamp(i*minor)) < self.left+self._width:
+                c.create_text(x+8, (self.ruler-11)//2, text=stamp(i*minor), anchor="w", font=self.tiny, fill=self.colors.MUTED)
         if self.factor > 1:
             y = c.winfo_height()-8
             l, r = self._thumb()
@@ -293,7 +328,7 @@ class Tracks(tk.Frame):
     def _lane(self, y, h, kind, name, empty=None):
         c = self.canvas
         cy = y + h//2
-        color = {"video": self.colors.ACCENT, "text": self.colors.TEAL, "music": self.colors.ACCENT}[kind]
+        color = {"video": self.colors.ACCENT, "text": self.colors.TEAL, "music": self.colors.PINK}[kind]
         if kind == "video":
             c.create_rectangle(16, cy-5, 26, cy+5, outline=color, width=1.5)
             c.create_polygon(28, cy-3, 33, cy-6, 33, cy+6, 28, cy+3, fill=color)
@@ -328,34 +363,42 @@ class Tracks(tk.Frame):
     def _film(self, block, a, b):
         c = self.canvas
         clip = (self.layers if block.kind == "layer" else self.clips)[block.index]
-        source = self.photos.get(clip["path"])
-        top, bottom = block.top+2, block.bottom-2
+        path = clip["path"]
+        poster = self.photos.get(path)
+        top, bottom = block.top + 2, block.bottom - 2
         height = bottom - top
-        if source is None or height < 1:
-            self._caption(a+10, (top+bottom)//2, b-a-20, Path(clip["path"]).name, self.colors.INK)
+        if height < 1:
             return
-        # Crop just the visible tiles. This also works with Pillow's ImageTk.
-        w, h = min(source.width(), 110), min(source.height(), height)
-        if w < 1 or h < 1:
+        if not self.thumbnails_visible:
+            self._caption(a+10, (top+bottom)//2, b-a-20, Path(path).name, self.colors.INK)
             return
-        stride = w + 2
-        first = round(block.left)+2
-        first += max(0, (a-first)//stride)*stride
-        for x in range(first, int(b)-1, stride):
-            start = max(a+1, x)
-            count = min(x+w, b-1)-start
-            if count < 1:
+        for x, x0, count, at in visible_tiles(
+                block.left, block.right, a + 1, b - 1, block.start, block.end):
+            if clip.get("photo"):
+                source = poster
+            else:
+                # An imported replacement of the same filename gets a new image identity.
+                key = path, at, str(poster)
+                source = self.filmstrip.frame(key)
+                if source is not None:
+                    self._film_on_canvas.add(key)
+            if source is None:
+                # Leave a placeholder rather than showing the wrong moment.
                 continue
-            key = str(source), start-x, count, h
-            if key not in self._tiles:
+            h = min(source.height(), height)
+            count = min(count, source.width() - (x0 - x))
+            if h < 1 or count < 1:
+                continue
+            fragment = str(source), x0 - x, count, h
+            if fragment not in self._tiles:
                 tile = tk.PhotoImage(master=self, width=count, height=h)
-                sy = (source.height()-h)//2
-                tile.tk.call(str(tile), "copy", str(source), "-from", start-x, sy,
-                             start-x+count, sy+h, "-to", 0, 0)
-                self._tiles[key] = tile
-            c.create_image(start, top+(height-h)//2, image=self._tiles[key], anchor="nw")
+                sy = (source.height() - h) // 2
+                tile.tk.call(str(tile), "copy", str(source), "-from", x0 - x, sy,
+                             x0 - x + count, sy + h, "-to", 0, 0)
+                self._tiles[fragment] = tile
+            c.create_image(x0, top + (height - h) // 2, image=self._tiles[fragment], anchor="nw")
         if b-a > 112:
-            name = Path(clip["path"]).name
+            name = Path(path).name
             width = min(b-a-17, self.labels.measure(name)+16, 185)
             c.create_rectangle(a+7, bottom-21, a+7+width, bottom, fill="#29294a", width=0)
             self._caption(a+12, bottom-11, width-10, name)
@@ -393,8 +436,8 @@ class Tracks(tk.Frame):
             return
         c = self.canvas
         t, d = block.top, block.bottom
-        color = {"video": self.colors.FILM, "layer": self.colors.FILM, "music": "#6554c8", "song": "#6554c8",
-                 "text": "#1484a3" if block.index % 2 == 0 else "#bf407f"}[block.kind]
+        color = {"video": self.colors.FILM, "layer": self.colors.FILM, "music": "#743463", "song": "#743463",
+                 "text": "#00687c" if block.index % 2 == 0 else "#8d355f"}[block.kind]
         c.create_rectangle(a, t, b-1, d, fill=color, width=0)
         if block.kind in ("video", "layer"):
             self._film(block, a, b)
@@ -432,14 +475,17 @@ class Tracks(tk.Frame):
         self._pending_wave_redraw = False
         c.delete("all")
         self.blocks.clear()
+        self._film_on_canvas.clear()
+        self.filmstrip.visible.clear()
         self.offset = max(0., min(self.duration-self._span, self.offset))
         if c.winfo_width() < self.left+self.right or c.winfo_height() < 85:
             return
         # Limit the number of cached image fragments after resizing or scrolling.
-        if len(self._tiles) > 2*len(self.photos)+16:
+        if len(self._tiles) > 240:
             self._tiles.clear()
         self._ruler()
-        c.create_text(16, 11, text="Timeline", font=self.tiny, fill=self.colors.MUTED, anchor="w")
+        c.create_text(16, self.ruler//2, text="Timeline", font=self.labels,
+                      fill=self.colors.INK, anchor="w")
         gap = 4
         available = c.winfo_height()-self.ruler-15
         self._layout_rows(available)
@@ -477,6 +523,7 @@ class Tracks(tk.Frame):
             top += h+gap
         self._start_wave()
         self._draw_head()
+        self.filmstrip.start()
 
     def _captions(self, top, height):
         self._lane(top, height, "text", "Text", None if self.overlays else "Add a title or captions")
@@ -637,9 +684,8 @@ class Tracks(tk.Frame):
             l, r = self._thumb()
             self._pan((x-origin-self.left)/max(1, self._width-(r-l)) * (self.duration-self._span))
             return
-        if grip == "ruler" or grip == "body" and (block.kind == "music" and not self.on_music_move or
-                                                  block.kind == "video" and len(self.clips) < 2):
-            self._scrub(self._time(x))
+        if self._is_scrubbing(grip, block):
+            self._scrub(self._time(x), coalesce=True)
             return
         c.delete("ghost")
         if abs(x-origin) < 3:
@@ -677,15 +723,25 @@ class Tracks(tk.Frame):
             hi = self._item(block).get("end" if block.kind == "layer" else "music_end") or hi
         self.on_trim(*block.key, lo, hi)
 
+    def _is_scrubbing(self, grip, block):
+        return (grip == "ruler" or (grip == "body" and block is not None and
+                ((block.kind == "music" and not self.on_music_move) or
+                 (block.kind == "video" and len(self.clips) < 2))))
+
     def _release(self, event):
         if not self.drag:
             return
         grip, origin, block = self.drag
         self.drag = None
         self.canvas.delete("ghost")
+        scrub = self._is_scrubbing(grip, block)
+        if self.enabled and scrub and (event.x != origin or self._scrub_timer is not None):
+            # Process the final pointer location even if Tk coalesced its last motion.
+            self._scrub(self._time(event.x))
+        self.filmstrip.finish_drag()
         if self._pending_wave_redraw:
             self.redraw()
-        if block is None or not self.enabled or abs(event.x-origin) < 3:
+        if scrub or block is None or not self.enabled or abs(event.x-origin) < 3:
             return
         if grip == "body" and block.kind == "video":
             ix = self._move_target(event.x)

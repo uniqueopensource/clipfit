@@ -32,7 +32,8 @@ def _button(parent, text, command, *, primary=False, **kw):
                      bg=p.ACTION if primary else p.SOFT, fg="white" if primary else p.INK,
                      activebackground=p.HOVER if primary else p.LAVENDER,
                      activeforeground="white" if primary else p.INK, disabledforeground=p.TICK,
-                     highlightthickness=0, padx=4, pady=6, cursor="hand2",
+                     highlightthickness=1, highlightbackground=p.PAPER, highlightcolor=p.ACCENT,
+                     padx=4, pady=6, cursor="hand2",
                      font=("Segoe UI", 9, "normal"), **kw)
 
 
@@ -241,13 +242,9 @@ class Inspector(tk.Frame):
             tabs = self._tabs()
             for i, name in enumerate(tabs):
                 self.head.columnconfigure(i, weight=1, uniform="tab")
-                button = _button(self.head, name, lambda n=name: self.show_tab(n))
-                if len(tabs) == 4:
-                    button.configure(padx=1)
-                if name == self.tab:
-                    button.configure(fg=self.colors.ACCENT, bg=self.colors.LAVENDER, font=("Segoe UI", 9, "bold"))
-                else:
-                    button.configure(fg=self.colors.MUTED, bg=self.colors.PAPER)
+                style = "Selected.TButton" if name == self.tab else "Tab.TButton"
+                button = ttk.Button(self.head, text=name, style=style, width=-1, cursor="hand2",
+                                    command=lambda n=name: self.show_tab(n))
                 button.grid(row=0, column=i, padx=1, sticky="ew")
             {"Layer": self._layer, "Clip": self._clip, "Effects": self._effects, "Adjust": self._adjust}[self.tab]()
         elif self.kind == "text":
@@ -255,9 +252,9 @@ class Inspector(tk.Frame):
         elif self.kind in ("music", "song"):
             self._music()
         else:
-            _label(self.body, "Edit a clip", 12, True).pack(anchor="w", pady=(1, 9))
-            _label(self.body, "Select a video, title or music track on the timeline to edit it.",
-                   color=self.colors.MUTED, wraplength=190, justify="left").pack(anchor="w")
+            _label(self.body, "Inspector", 12, True).pack(anchor="w", pady=(1, 9))
+            _label(self.body, "Select a clip, title or audio track to see its controls.",
+                   color=self.colors.MUTED, wraplength=205, justify="left").pack(anchor="w")
         self._scrollable(self.body)
         if not keep_scroll:
             self.viewport.yview_moveto(0)

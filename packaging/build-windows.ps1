@@ -3,20 +3,23 @@ param(
     [string]$IdentityName = 'uniqueoss.ClipFitFree',
     [string]$Publisher = 'CN=0AB96DFD-7EF8-4AED-8CFB-54AF5F104388',
     [string]$PublisherDisplayName = 'uniqueoss',
-    [string]$Version = '1.1.1.0'
+    [string]$Version = '1.1.2.0'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path -Parent $PSScriptRoot)
 if ($Version -notmatch '^[1-9]\d*\.\d+\.\d+\.0$' -or [version]$Version -gt [version]'65535.65535.65535.0' -or
     (($Version.Split('.') | Where-Object { [int64]$_ -gt 65535 }).Count -gt 0)) {
-    throw 'Use a Store package version such as 1.1.1.0 with each field at most 65535.'
+    throw 'Use a Store package version such as 1.1.2.0 with each field at most 65535.'
 }
 $buildForStore = ($IdentityName -ne '' -or $Publisher -ne '' -or $PublisherDisplayName -ne '')
 if ($buildForStore -and (!$IdentityName -or !$Publisher -or !$PublisherDisplayName)) {
     throw 'Store packages need identity name, publisher, and publisher display name from Product Identity.'
 }
 if (!(Test-Path build/windows-tools/sources/FFmpeg.tar.gz)) { throw 'Build the bundled encoder first.' }
+if (!(Test-Path build/windows-tools/sources/dav1d.tar.gz) -or !(Test-Path build/windows-tools/licenses/dav1d.txt)) {
+    throw 'Rebuild the bundled encoder with the AV1 decoder, source and license.'
+}
 $env:PATH = (Resolve-Path 'build/windows-tools/bin').Path + ';' + $env:PATH
 python -m pip install -r packaging/requirements-windows.txt
 python packaging/test-desktop.py
@@ -47,6 +50,18 @@ try {
     if (-not $test.WaitForExit(120000)) { Stop-Process -Id $test.Id -Force; throw 'Frozen engine test timed out.' }
     if ($test.ExitCode -ne 0 -or !(Test-Path $dst) -or (Get-Item $dst).Length -gt 150000) { throw 'Frozen engine export failed.' }
     & $ffmpeg -v error -xerror -i $dst -f null -
+    # The old package could read AV1 metadata but not decode a single frame.
+    # Exercise the frozen executable on synthetic 4K 10-bit AV1 + AAC without
+    # relying on a GPU, a system codec pack, an AV1 encoder or Internet access.
+    $ivf = Join-Path $testRoot 'fixture.ivf'
+    $video = Join-Path $testRoot 'Sample (2160p, av1).mp4'
+    $converted = Join-Path $testRoot 'AV1 output.mp4'
+    [IO.File]::WriteAllBytes($ivf, [Convert]::FromBase64String((Get-Content -Raw 'tests/fixtures/av1-4k.ivf.b64')))
+    & $ffmpeg -v error -i $ivf -f lavfi -i 'sine=frequency=670:duration=1' -map 0:v -map 1:a -c:v copy -c:a aac -t 1 $video
+    $test = Start-Process -FilePath "$app/ClipFit.exe" -ArgumentList @('--self-test',"`"$video`"","`"$converted`"",'250000') -PassThru
+    if (!$test.WaitForExit(120000)) { Stop-Process -Id $test.Id -Force; throw 'Frozen AV1 test timed out.' }
+    if ($test.ExitCode -ne 0 -or !(Test-Path $converted)) { throw 'Frozen AV1 export failed.' }
+    & $ffmpeg -v error -xerror -i $converted -map 0:v:0 -map 0:a:0 -f null -
     $scene = Join-Path $testRoot 'Sunset on the lake.mp4'
     & $ffmpeg -v error -i packaging/assets/Sample.png -vf "zoompan=z='1+on/3600':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=750:s=1280x720:fps=25" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -crf 12 $scene
     # Exercise the same executable with an empty project, then with the

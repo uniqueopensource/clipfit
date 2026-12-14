@@ -313,7 +313,7 @@ def _inputs_and_graph(group, graph, size, offset, duration=None):
         placement, x, y = _placement(c, source, size)
         speed = c["speed"]
         source_start = min(c["start"]+local*speed, max(c["start"], c["end"]-.001))
-        inputs.extend([*engine._INPUT, "-ss", f"{source_start:.6f}", "-noaccurate_seek",
+        inputs.extend([*engine._INPUT, *engine._seek(source_start, keyframe=True),
                        "-threads", "1", "-i", str(c["path"])])
         if duration is None:
             timing = _SCRUB_TIMING
@@ -379,7 +379,7 @@ def frame(clip, overlays, t, local_time, *, aspect="original", fit="fit", width=
     size = _dimensions(c, source.info, aspect, edge, canvas)
     graph = _picture(c, size, fit, source.video, _SCRUB_TIMING,
                      at=(at-c["start"])/c["speed"])
-    inputs = [*engine._INPUT, "-ss", f"{at:.6f}", "-noaccurate_seek", "-i", str(path)]
+    inputs = [*engine._INPUT, *engine._seek(at, keyframe=True), "-i", str(path)]
     active = []
     for row in layers or ():
         offset = row.get("offset", 0.)
@@ -433,7 +433,7 @@ def _segment(c, source, offset, frames, size, fit, overlays, audio, filename, wo
     timing = (f"setpts=PTS/{speed:.8f},fps={FPS}:start_time=0,"
               f"tpad=stop_mode=clone:stop_duration={length:.6f},trim=end_frame={frames},setpts=PTS-STARTPTS")
     graph = _picture(c, size, fit, source.video, timing)
-    inputs = [*engine._INPUT, "-ss", f"{c['start']:.6f}", "-noaccurate_seek",
+    inputs = [*engine._INPUT, *engine._seek(c["start"], keyframe=True),
               "-i", str(c["path"])]
     maps = []
     if audio:

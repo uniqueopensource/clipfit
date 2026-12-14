@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run on Ubuntu with mingw-w64, git, nasm, make, pkg-config and curl.
+# Run on Ubuntu with mingw-w64, git, nasm, make, pkg-config, meson and ninja-build.
 set -euo pipefail
 project="$(cd "$(dirname "$0")/.." && pwd)"
 output="$project/build/windows-tools"
@@ -18,6 +18,8 @@ clone_source() {
 }
 clone_source FFmpeg https://github.com/FFmpeg/FFmpeg.git n8.0.1
 clone_source zlib https://github.com/madler/zlib.git v1.3.1
+clone_source dav1d https://github.com/videolan/dav1d.git 1.5.5
+test "$(git -C dav1d rev-parse HEAD)" = "6c7bee685677fd997a431302be4fea8ea4017606"
 # Pin the x264 stable ABI to a specific commit.
 git clone --quiet --branch stable --single-branch https://github.com/mirror/x264.git x264
 git -C x264 checkout --quiet --detach 31e19f92
@@ -27,6 +29,7 @@ cp "$project/packaging/build-encoder.sh" "$output/sources/build-encoder.sh"
 cp FFmpeg/COPYING.GPLv2 "$output/licenses/FFmpeg-GPL-2.txt"
 cp x264/COPYING "$output/licenses/x264-GPL-2.txt"
 cp zlib/LICENSE "$output/licenses/zlib.txt"
+cp dav1d/COPYING "$output/licenses/dav1d.txt"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
 export PKG_CONFIG_PATH=
 (
@@ -43,12 +46,23 @@ export PKG_CONFIG_PATH=
     make install
 )
 (
+    # FFmpeg's built-in AV1 decoder needs hardware acceleration. Statically
+    # bundle the VideoLAN software decoder, including 10-bit phone footage.
+    meson setup dav1d-build dav1d --cross-file "dav1d/package/crossfiles/$cross.meson" \
+        --prefix="$prefix" --libdir=lib --buildtype=release --default-library=static \
+        -Denable_tools=false -Denable_tests=false -Denable_examples=false
+    meson compile -C dav1d-build -j "$(nproc)"
+    meson install -C dav1d-build
+    pkg-config --modversion dav1d
+)
+(
     cd FFmpeg
     ./configure --target-os=mingw32 --arch=x86_64 --enable-cross-compile \
         --cross-prefix="$cross-" --pkg-config=pkg-config --pkg-config-flags=--static \
         --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib -static" \
         --disable-autodetect --disable-network --disable-devices --enable-indev=lavfi --disable-doc --disable-debug \
-        --disable-ffplay --disable-shared --enable-static --enable-gpl --enable-libx264 --enable-zlib
+        --disable-ffplay --disable-shared --enable-static --enable-gpl --enable-libx264 --enable-zlib \
+        --enable-libdav1d
     make -j"$(nproc)" ffmpeg.exe ffprobe.exe
     cp ffmpeg.exe ffprobe.exe "$output/bin/"
 )

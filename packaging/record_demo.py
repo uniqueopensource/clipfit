@@ -168,19 +168,11 @@ class Film:
                 shot.paste(capture(w),self.origin(w))
         return shot
 
-    def frame(self,image,repeats=1,pulse=0):
+    def frame(self,image,repeats=1):
         out = self.banner.copy()
         out.paste(image,(0,0))
-        d = ImageDraw.Draw(out)
-        x,y = self.point
-        if pulse:
-            r = pulse
-            d.ellipse((x-r,y-r,x+r,y+r),outline="#ffd984",width=4)
-            d.ellipse((x-r-1,y-r-1,x+r+1,y+r+1),outline="#514dcc",width=1)
-        points=[(0,0),(3,23),(9,17),(14,26),(19,23),(14,15),(23,13),(0,0)]
-        arrow = [(x+dx,y+dy) for dx,dy in points]
-        d.polygon(arrow,fill="#171833")
-        d.line(arrow,fill="white",width=2,joint="curve")
+        # Record only the actual editor and the step caption. Do not draw
+        # an automation cursor, click flashes, controls, or a watermark.
         raw = out.tobytes()
         for _ in range(repeats):
             self.stream.write(raw)
@@ -198,15 +190,8 @@ class Film:
         tx = ox + round(w.winfo_width()/2 if x is None else x)
         ty = oy + round(w.winfo_height()/2 if y is None else y)
         assert 0<=tx<WID and 0<=ty<HIGH,(tx,ty,str(w))
-        sx,sy = self.point
-        n = round(min(16,6+math.hypot(tx-sx,ty-sy)/80))
-        shot = self.screen()
-        for i in range(1,n+1):
-            k = .5-.5*math.cos(math.pi*i/n)
-            self.point = (round(sx+k*(tx-sx)),round(sy+k*(ty-sy)))
-            self.frame(shot)
-        for r in (9,14,19,23):
-            self.frame(shot,pulse=r)
+        self.point = (tx,ty)
+        self.hold(.22)
 
     def click(self,w):
         self.move(w)
@@ -222,7 +207,7 @@ class Film:
             x = round(x1+(x2-x1)*(.5-.5*math.cos(math.pi*i/18)))
             self.point = (ox+x,oy+y)
             w.event_generate("<B1-Motion>",x=x,y=y,state=256)
-            self.frame(self.screen(),pulse=12)
+            self.frame(self.screen())
         w.event_generate("<ButtonRelease-1>",x=x2,y=y)
         self.ready()
 
@@ -263,21 +248,26 @@ class Film:
         self.ready()
         assert app.clips[1]["effect"]=="Warm"
         self.hold(1.4)
-        self.chapter("05   THEME","In Settings, choose Dark to change the editing workspace.")
-        self.move(app.settings_button)
-        app.settings.invoke("Dark")
+        self.chapter("05   SETTINGS","Choose your theme, timeline options and export defaults.")
+        self.click(app.settings_button)
+        dialog = app.settings_dialog
+        self.hold(1.4)
+        dialog.select_page("Editing")
+        self.hold(1.2)
+        dialog.select_page("Export")
+        self.hold(1.2)
+        dialog.select_page("Appearance")
+        dialog.theme_buttons["Dark"].invoke()
+        dialog.apply()
         self.update()
         assert app.appearance.mode=="Dark"
-        self.hold(2.5)
-        self.chapter("05   THEME","Light keeps a bright workspace. System follows Windows.")
-        app.settings.invoke("Light")
-        self.update()
-        assert app.appearance.mode=="Light"
-        self.hold(1.5)
-        app.settings.invoke("System")
+        self.hold(1.8)
+        dialog = app.show_settings()
+        dialog.theme_buttons["System"].invoke()
+        dialog.apply()
         self.update()
         assert app.appearance.mode=="System"
-        self.hold(1.5)
+        self.hold(1.3)
         self.chapter("06   FORMAT","Choose YouTube Shorts or Instagram Reels for a vertical video.")
         self.move(app.shape)
         app.shape.current(2)
@@ -312,7 +302,12 @@ class Film:
         self.chapter("08   MUSIC","Add a music track, then drag the ends to choose an excerpt.")
         self.seek(0)
         with patch.object(filedialog,"askopenfilename",return_value=str(music)):
-            self.click(control(app.timeline_area,"+ Music track"))
+            if app.compact_tools:
+                self.move(app.more_btn)
+                app.more.invoke("+ Music track")
+                self.update()
+            else:
+                self.click(control(app.timeline_area,"+ Music track"))
             dialog = next(w for w in self.root.winfo_children() if isinstance(w,MusicDialog))
             self.wait(lambda: dialog.source is not None and not dialog.pending)
         self.hold(1.4)

@@ -13,6 +13,8 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from functools import lru_cache
+from io import BytesIO
 from typing import Callable
 
 
@@ -49,12 +51,27 @@ class _Source:
     copy_compatible: bool
 
 
+# These are picker hints, not an extension gate. All files still go through
+# the same local, content-based probe and frame decode.
+VIDEO_EXTENSIONS = (
+    ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".wmv", ".mpg", ".mpeg",
+    ".mts", ".m2ts", ".ts", ".3gp", ".3g2", ".flv", ".f4v", ".asf", ".ogv",
+    ".mxf", ".vob", ".dv", ".ivf", ".gif", ".nut", ".rm", ".rmvb", ".wtv",
+)
+MUSIC_EXTENSIONS = (
+    ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac", ".opus", ".oga", ".wma",
+    ".aif", ".aiff", ".caf", ".ac3", ".eac3", ".wv", ".ape", ".mka",
+)
+VIDEO_PATTERNS = " ".join("*" + ext for ext in VIDEO_EXTENSIONS)
+MUSIC_PATTERNS = " ".join("*" + ext for ext in MUSIC_EXTENSIONS)
+
 # Only accept self-contained media containers. In particular, never load URLs
 # or follow playlists when a dropped file turns out to contain text.
 _INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
-          "mov,matroska,webm,avi,flv,mpeg,mpegts,asf,ogg,hevc,h264,m4v"]
+          "mov,matroska,webm,avi,flv,mpeg,mpegts,asf,ogg,hevc,h264,m4v,"
+          "mxf,dv,ivf,gif,nut,rm,wtv"]
 _MUSIC_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
-                "wav,mp3,flac,aac," + _INPUT[-1]]
+                "wav,mp3,flac,aac,aiff,caf,ac3,eac3,wv,ape," + _INPUT[-1]]
 _SHAPES = {"9:16": (9, 16), "16:9": (16, 9), "4:5": (4, 5), "1:1": (1, 1), "2:3": (2, 3)}
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _STALL_SECONDS = 120
@@ -85,17 +102,63 @@ def _read_tool(name: str, args: list[str], timeout: float) -> bytes:
                               stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=timeout, creationflags=_NO_WINDOW)
     except subprocess.TimeoutExpired as exc:
-        raise ClipFitError("Reading the video took too long. Try another local video.") from exc
+        raise ClipFitError("Reading took too long. Copy the complete file to a local folder and try again.") from exc
     except OSError as exc:
         raise ClipFitError(f"Could not start {name}: {exc}") from exc
     if proc.returncode:
-        raise ClipFitError("Could not read this video. Check that the file is complete and supported.")
+        # Never show a raw tool log: it can contain local folder names or metadata.
+        error = proc.stderr.lower()
+        if b"av1" in error and (b"hardware accelerated" in error or b"decoder" in error):
+            raise ClipFitError("Could not decode AV1. Update ClipFit or try an H.264 MP4 copy.")
+        if b"not on whitelist" in error or b"not on the whitelist" in error:
+            raise ClipFitError("Choose a local video file, not a playlist or link. Try an MP4 or MOV.")
+        if b"permission denied" in error:
+            raise ClipFitError("ClipFit can't read this file. Check access or try a copy in Downloads.")
+        if name == "ffmpeg":
+            raise ClipFitError("Could not decode a frame. Check the file plays or try an H.264 MP4 copy.")
+        raise ClipFitError("Could not read this file. Check the download is complete or try an H.264 MP4 copy.")
     return proc.stdout
+
+
+@lru_cache(maxsize=32)
+def _recorded_duration(path: Path, index: int, size: int, modified_ns: int) -> float:
+    """Recover the exact end of timestamped recordings without a duration header.
+
+    Browser recordings can omit both duration fields. Read packet timestamps,
+    not decoded pixels. Keep the scan bounded; never treat a partial scan as a
+    complete clip. Size and mtime invalidate the cached result on replacement.
+    """
+    limit = 250_000
+    raw = _read_tool("ffprobe", [*_INPUT, "-select_streams", str(index),
+                                 "-read_intervals", f"%+#{limit + 1}",
+                                 "-show_entries", "packet=pts_time,duration_time",
+                                 "-of", "compact=p=0:nk=1", "-i", str(path)], 30)
+    first, last, final_length = math.inf, -math.inf, 0.
+    for n, line in enumerate(BytesIO(raw), 1):
+        if n > limit:
+            raise ValueError("recording has no duration and exceeds packet scan limit")
+        pts, length, *_ = line.split(b"|", 2)
+        start = float(pts)
+        if not math.isfinite(start):
+            raise ValueError("missing packet timestamp")
+        first = min(first, start)
+        if start >= last:
+            last = start
+            final_length = 0. if length.strip() == b"N/A" else float(length)
+    if not math.isfinite(final_length) or final_length <= 0:
+        raise ValueError("missing final frame duration")
+    return last - first + final_length
 
 
 def _inspect(path: Path) -> _Source:
     if not path.is_file():
-        raise ClipFitError("Choose a video file on this computer.")
+        raise ClipFitError("File not found. Choose a local video file or download it first.")
+    try:
+        stat = path.stat()
+    except OSError as exc:
+        raise ClipFitError("Cannot read the file. Check access and try again.") from exc
+    if not stat.st_size:
+        raise ClipFitError("This file is empty. Finish downloading or recording it first.")
     fields = ("format=duration:format_tags=major_brand:stream=index,codec_type,codec_name,pix_fmt,width,height,duration:"
               "stream_disposition=attached_pic,default:stream_side_data=rotation")
     raw = _read_tool("ffprobe", [*_INPUT, "-show_entries", fields,
@@ -106,22 +169,24 @@ def _inspect(path: Path) -> _Source:
         videos = [s for s in streams if s["codec_type"] == "video"
                   and not s.get("disposition", {}).get("attached_pic")]
         if not videos:
-            raise ClipFitError("This file has no playable video track.")
+            raise ClipFitError("No video track found. To add audio, choose Music track.")
         video = max(videos, key=lambda s: s.get("disposition", {}).get("default", 0))
         audio = max((s for s in streams if s["codec_type"] == "audio"),
                     key=lambda s: s.get("disposition", {}).get("default", 0), default=None)
-        seconds = video.get("duration")
-        if seconds in (None, "N/A", "0.000000"):
-            seconds = meta["format"]["duration"]
-        duration = float(seconds)
         width, height = int(video["width"]), int(video["height"])
+        for seconds in (video.get("duration"), meta.get("format", {}).get("duration")):
+            if seconds not in (None, "N/A") and math.isfinite(float(seconds)) and float(seconds) > 0:
+                duration = float(seconds)
+                break
+        else:
+            duration = _recorded_duration(path, int(video["index"]), stat.st_size, stat.st_mtime_ns)
         if not math.isfinite(duration) or duration <= 0 or min(width, height) <= 0:
             raise ValueError("invalid dimensions or duration")
         rotation = next((int(s["rotation"]) for s in video.get("side_data_list", [])
                          if "rotation" in s), 0)
         if rotation % 180 == 90:
             width, height = height, width
-        info = MediaInfo(duration, width, height, audio is not None, path.stat().st_size)
+        info = MediaInfo(duration, width, height, audio is not None, stat.st_size)
         brand = meta.get("format", {}).get("tags", {}).get("major_brand", "").strip()
         copy_compatible = (
             brand in {"isom", "iso2", "iso3", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1"}
@@ -132,7 +197,7 @@ def _inspect(path: Path) -> _Source:
         )
         return _Source(info, int(video["index"]), None if audio is None else int(audio["index"]), copy_compatible)
     except (KeyError, ValueError, TypeError, OSError) as exc:
-        raise ClipFitError("Could not determine the video dimensions or duration.") from exc
+        raise ClipFitError("Cannot read the video size or timing. Save a complete MP4 and add it again.") from exc
 
 
 def probe(source: str | Path) -> MediaInfo:
@@ -157,7 +222,7 @@ def probe_music(source: str | Path) -> float:
             raise ValueError
         return length
     except (ClipFitError, KeyError, IndexError, TypeError, ValueError) as exc:
-        raise ClipFitError("Could not read this music file. Try MP3, WAV, M4A, AAC, FLAC or OGG.") from exc
+        raise ClipFitError("Could not read an audio track. Try a complete MP3, WAV, M4A, FLAC or Opus file.") from exc
 
 
 def _shape_filter(aspect: str, fit: str, edge: int, *, preview: bool = False) -> str:
@@ -188,6 +253,14 @@ def _shape_filter(aspect: str, fit: str, edge: int, *, preview: bool = False) ->
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black")
 
 
+def _seek(seconds: float, *, keyframe: bool = False) -> list[str]:
+    # Seeking to 0 can return EOF on FLV files whose audio starts before
+    # the first video keyframe. At the beginning, just read from the start.
+    if seconds == 0:
+        return []
+    return ["-ss", f"{seconds:.6f}"] + (["-noaccurate_seek"] if keyframe else [])
+
+
 def thumbnail(source: str | Path, *, at: float = 0, width: int = 320,
               aspect: str = "original", fit: str = "fit") -> bytes:
     path = Path(source).resolve()
@@ -201,7 +274,7 @@ def thumbnail(source: str | Path, *, at: float = 0, width: int = 320,
     sample = "fps=1000:start_time=0:round=up:eof_action=pass"
     # Cap both dimensions to avoid a huge allocation on an unusually tall video.
     scale = _shape_filter(aspect, fit, width, preview=True)
-    data = _read_tool("ffmpeg", ["-nostdin", *_INPUT, "-ss", f"{at:.6f}", "-noaccurate_seek", "-i", str(path),
+    data = _read_tool("ffmpeg", ["-nostdin", *_INPUT, *_seek(at, keyframe=True), "-i", str(path),
                                   "-map", f"0:{stream.video}", "-frames:v", "1", "-vf", f"{sample},{scale}",
                                   "-threads", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"], 30)
     if not data:
@@ -535,7 +608,7 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
                 return EncodeResult(dest, copied, info.duration, passthrough=True)
             if video_rate < 24_000:
                 raise ClipFitError("This clip is too long for the selected limit. Trim it or use a larger size.")
-            video_input = [*_INPUT, "-ss", f"{start:.6f}", "-i", str(path)]
+            video_input = [*_INPUT, *_seek(start), "-i", str(path)]
             mixing = bool(extra_inputs)
             extra_inputs, audio = _prepare_mix(
                 video_input, extra_inputs, audio_map, work, duration, audio_rate,
