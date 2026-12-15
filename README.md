@@ -1,4 +1,7 @@
-# ClipFit Free 1.1.1
+# ClipFit Free 1.1.1                  
+<a href="https://get.microsoft.com/installer/download/9pf359p96knv?referrer=appbadge" target="_self" >
+	<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200"/>
+</a>
 
 ClipFit Free is a local video editor and MP4 compressor for Windows x64. Combine clips, mix music and choose a maximum export size. ClipFit checks the finished file against that limit before saving it. A 10 MB limit means 10,000,000 bytes.
 
@@ -61,3 +64,4 @@ There is no preset track count. Preview and export times depend on the computer,
 Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. The media tests generate local footage and examine the result. Some checks require a graphical desktop or Windows speech components. To exercise the packaged app's export check from source, run `py -3 launcher.py --self-test input.mp4 fresh-output.mp4 1000000`.
 
 [Support](store/support.md) · [Privacy](store/privacy.md) · [Release checks](store/release.md)
+
