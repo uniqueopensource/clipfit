@@ -97,13 +97,18 @@ try {
             }
         } finally {
             if (!$gui.HasExited) {
-                Stop-Process -Id $gui.Id -Force
-                $gui.WaitForExit()
+                # The editor can have asynchronous FFmpeg descendants. Killing
+                # only its process leaves those decoders holding test files.
+                python packaging/smoke-cleanup.py stop-tree $gui.Id
+                if (!$gui.WaitForExit(15000)) { throw 'Frozen editor did not stop.' }
             }
             $gui.Dispose()
         }
     }
-} finally { Remove-Item -LiteralPath $testRoot -Recurse -Force }
+} finally {
+    # Still fail if a fixture is locked; allow a bounded handle-release interval.
+    python packaging/smoke-cleanup.py remove-fixtures $testRoot
+}
 New-Item -Type Directory -Path artifacts -Force | Out-Null
 # ZIP contains the same tested app, bundled sources and license files.
 tar.exe -a -cf "artifacts/ClipFit-Free-$Version-win-x64.zip" -C dist ClipFit
