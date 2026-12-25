@@ -25,6 +25,7 @@ from .inspector import Inspector
 from .library_panel import LibraryPanel
 from .music import MusicDialog
 from .player import Player
+from .proxy_cache import ProxyCache
 from .timeline import stamp
 from .tracks import Tracks
 from .ui import ClipFitApp, label, open_video
@@ -155,6 +156,7 @@ class Studio:
         self.events=queue.SimpleQueue()
         self.temp=Path(tempfile.mkdtemp(prefix='clipfit-studio-'))
         self.preview_dirs=[self.temp]
+        self.proxy_cache=ProxyCache(self.temp / "preview-segments")
         self.position=0.
         self.prefs=preferences.load_preferences()
         self.settings_dialog=None
@@ -169,6 +171,7 @@ class Studio:
         self.last_snapshot=None
         self.timer=self.refit=None
         self.proxy=None
+        self.preview_job=None
         self.revision=0
         self.player=Player(root,self.play_frame,self.ended,self.error)
         ClipFitApp._styles(self)
@@ -248,12 +251,21 @@ class Studio:
 
     def apply_settings(self, prefs, theme):
         # Defaults are for new imports/projects, not the active project's export.
+        previous=getattr(self,"prefs",None)
         self.prefs=prefs
+        if previous is not None and previous.preview_quality != prefs.preview_quality:
+            self.pause()
+            self.revision+=1
+            if self.proxy:
+                try:self.proxy.unlink(missing_ok=True)
+                except OSError:pass
+                self.proxy=None
+            self.request_frame()
         self.tracks.set_thumbnails_visible(prefs.show_thumbnails)
         if theme != self.appearance.mode and not self.appearance.set(theme):
             self.say("Settings saved. The theme changed for this session but could not be saved.")
             return
-        self.say("Settings saved. Export defaults apply to new projects.")
+        self.say("Settings saved. Preview and compression quality apply to current and future work.")
 
     def _footer(self):
         f=self.footer=tk.Frame(self.root,bg=self.colors.BG,padx=12,pady=4)
@@ -286,6 +298,10 @@ class Studio:
                 self.mark_button=b
             b.pack(side='left',padx=1)
         self.more=tk.Menu(toolbar,tearoff=0)
+        self.snap=tk.BooleanVar(self.root,value=False)
+        self.more.add_checkbutton(label="Snap layer and audio to edit points",variable=self.snap,
+                                  command=lambda:setattr(self.tracks,"snap_enabled",self.snap.get()))
+        self.more.add_separator()
         for name,action in [('Insert videos here…',lambda:self.choose(True)),
                  ('Lock or unlock selected track',self.toggle_lock),('Mute or restore sound',self.mute),
                  ('Edit selected music…',self.sound),('Record voice-over…',self.voice),
@@ -1146,6 +1162,12 @@ class Studio:
         if first['rotate'] in (90,270):w,h=h,w
         x,y=engine._SHAPES.get(self.aspect,(w,h))
         edge=preview_edge(self.canvas.winfo_width(),self.canvas.winfo_height(),x,y)
+        # While scrubbing, decode fewer pixels; the final pointer release requests
+        # a sharp still again, and neither path can change final export quality.
+        drag=getattr(getattr(self,"tracks",None),"drag",None)
+        if drag is not None and self.tracks._is_scrubbing(drag[0],drag[2]):
+            mode=getattr(getattr(self,"prefs",None),"preview_quality","smooth")
+            edge=min(edge,{"fast":480,"smooth":640,"sharp":960}[mode])
         self.request=(self.revision,i,round(at,4),self.position,edge,self.aspect,self.fit.get(),(w,h))
         if self.request in self.frames:
             self.frames.move_to_end(self.request)
@@ -1173,12 +1195,17 @@ class Studio:
 
     def draw(self):
         cv=self.canvas
-        cv.delete('all')
         x=cv.winfo_width()/2
         y=cv.winfo_height()/2
         if self.display_image and self.clips:
-            cv.create_image(x,y,image=self.display_image)
+            if cv.find_withtag("preview-picture"):
+                cv.coords("preview-picture", x, y)
+                cv.itemconfigure("preview-picture", image=self.display_image)
+            else:
+                cv.delete("all")
+                cv.create_image(x,y,image=self.display_image,tags="preview-picture")
         else:
+            cv.delete("all")
             width = max(1, int(2*x) - 24)
             roomy = y > 86 * self.scale and x > 128 * self.scale
             if not self.clips and roomy:
@@ -1214,12 +1241,20 @@ class Studio:
     def pause(self, *, keep_ready=False):
         # Only a playback toggle can reuse the decoder. Seeking or editing
         # must also release a paused session, including handles to a proxy.
+        pending=getattr(self,"preview_job",None)
+        if pending is not None:
+            pending[0].set()
         if keep_ready:self.player.pause()
         else:self.player.stop()
         self.playbtn.configure(text='Play')
 
     def play(self):
         if not self.clips or self.busy:return
+        pending=getattr(self,"preview_job",None)
+        if pending is not None:
+            self.pause()
+            self.say("Stopping preview preparation…")
+            return
         if self.player.playing:
             self.pause(keep_ready=True)
             return
@@ -1236,7 +1271,15 @@ class Studio:
     def play_path(self,path,offset=0.):
         self.play_offset=offset
         self.playbtn.configure(text='Pause')
-        self.player.play(path,self.position+offset,self.total+offset,self.canvas.winfo_width(),self.canvas.winfo_height())
+        width,height=self.canvas.winfo_width(),self.canvas.winfo_height()
+        prefs=getattr(self,"prefs",None)
+        if prefs is None:
+            self.player.play(path,self.position+offset,self.total+offset,width,height)
+        else:
+            limit,fps={"fast":(640,20),"smooth":(960,30),"sharp":(1920,24)}[prefs.preview_quality]
+            ratio=min(1.,limit/max(width,height,1))
+            self.player.play(path,self.position+offset,self.total+offset,
+                             max(2,round(width*ratio)),max(2,round(height*ratio)),fps=fps)
 
     def play_frame(self,image,t):
         # A still queued before Play must never replace the paused frame.
@@ -1255,8 +1298,11 @@ class Studio:
     def render(self,mode):
         if self.busy or not self.clips:return
         self.pause()
-        try:cap=self.cap()
-        except ValueError as e:return self.error(e)
+        if mode == "play":
+            cap = 1  # Playback is independent of the output size field.
+        else:
+            try:cap=self.cap()
+            except ValueError as e:return self.error(e)
         if mode=='export':
             path=filedialog.asksaveasfilename(parent=self.root,title='Export MP4',defaultextension='.mp4',
                       initialfile=(self.path.stem if self.path else self.clips[0]['path'].stem)+'-clipfit.mp4',
@@ -1271,10 +1317,15 @@ class Studio:
         play_from=(self.revision,self.position)
         aspect,fit=self.aspect,self.fit.get()
         clips,overlays,music,layers,songs=deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs))
+        quality=getattr(getattr(self,"prefs",None),"export_quality","balanced")
+        cache=getattr(self,"proxy_cache",None)
+        preview_quality=getattr(getattr(self,"prefs",None),"preview_quality","smooth")
+        proxy_edge={"fast":480,"smooth":640,"sharp":960}[preview_quality]
         def export(stop):
             return sequence.render(clips,overlays,target,cap,sample=mode=='preview',proxy=mode=='play',aspect=aspect,fit=fit,
-                        overwrite=overwrite,progress=self.progress,cancel=stop,layers=layers,songs=songs,**music)
-        def done(result):
+                        overwrite=overwrite,progress=self.progress,cancel=stop,layers=layers,songs=songs,
+                         proxy_cache=cache,proxy_edge=proxy_edge,quality=quality,**music)
+        def done(result, stop=None):
             if mode=='export':
                 self.result=result.path
                 self.open_result.pack(side='right',padx=6)
@@ -1282,7 +1333,8 @@ class Studio:
             elif mode=='play':
                 # A cancel or seek can arrive between finishing the render
                 # and Tk collecting its result. Never auto-play that result.
-                if self.stop.is_set() or self.closing or play_from!=(self.revision,self.position):
+                active_stop = stop if stop is not None else self.stop
+                if active_stop.is_set() or self.closing or play_from!=(self.revision,self.position):
                     try:target.unlink(missing_ok=True)
                     except OSError:pass
                     self.say('Playback cancelled.')
@@ -1292,7 +1344,52 @@ class Studio:
             else:
                 self.say('Preview ready. Check the picture and sound in your player.')
                 self.play_file(result.path)
-        self.work(dict(play='Preparing playback…',preview='Making a short preview…',export='Exporting your MP4…')[mode],export,done)
+        if mode == "play" and hasattr(self, "preview_job"):
+            self.start_preview(export, done, target)
+        else:
+            self.work(dict(play='Preparing playback…',preview='Making a short preview…',export='Exporting your MP4…')[mode],export,done)
+
+    def start_preview(self, worker, done, target):
+        # No modal grab: edits and seeking can cancel preparation while the
+        # UI remains responsive. Limit the job to one worker until it exits.
+        if self.preview_job is not None:
+            self.say("Stopping previous preview. Press Play again when ready.")
+            return
+        stop = threading.Event()
+        self.preview_job = (stop, done, target)
+        self.playbtn.configure(text="Stop")
+        self.say("Preparing playback in the background…")
+        messages = self.events
+        def run():
+            try:
+                result = worker(stop)
+                messages.put(("preview-finished",stop,result,None))
+            except Exception as exc:
+                messages.put(("preview-finished",stop,None,exc))
+        threading.Thread(target=run,daemon=True).start()
+
+    def finish_preview(self, stop, value, error):
+        pending = self.preview_job
+        if pending is None or pending[0] is not stop:
+            return
+        self.preview_job = None
+        _,done,target = pending
+        if stop.is_set() or self.closing or self.busy:
+            try:target.unlink(missing_ok=True)
+            except OSError:pass
+            if not self.busy and not self.closing:
+                self.playbtn.configure(text="Play")
+                self.say("Playback preparation cancelled.")
+        elif error:
+            self.playbtn.configure(text="Play")
+            self.error(error)
+        else:
+            try:
+                self.say("Playback ready.")
+                done(value,stop)
+            except Exception as exc:
+                self.playbtn.configure(text="Play")
+                self.error(exc)
 
     def work(self,title,worker,done):
         if self.busy:return
@@ -1349,6 +1446,8 @@ class Studio:
                         self.draw()
                     else:self.say(error or 'Preview unavailable.')
                 self.launch_frame()
+            elif msg[0]=="preview-finished":
+                self.finish_preview(*msg[1:])
             elif msg[0]=='progress' and self.busy:
                 self.bar.stop()
                 self.bar.configure(mode='determinate',value=100*msg[1])
@@ -1392,6 +1491,8 @@ class Studio:
         return answer is False or (answer is True and self.save())
 
     def clear(self):
+        cache=getattr(self,"proxy_cache",None)
+        if cache is not None:cache.clear()
         self.history.clear()
         self.future.clear()
         self.locks.clear()
@@ -1446,6 +1547,9 @@ class Studio:
         self.pause()
         if self.busy:
             self.stop.set()
+            return
+        if getattr(self,"preview_job",None) is not None:
+            self.say("Stopping preview preparation. Close again when ready.")
             return
         if not self.confirm():return
         self.closing=True

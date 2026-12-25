@@ -98,9 +98,10 @@ class _AudioOut:
 
 class _Session:
     """Each play request owns its pipes, queue and clock. No Tk calls on workers."""
-    def __init__(self, path, start, end, width, height):
+    def __init__(self, path, start, end, width, height, fps=_FPS):
         self.path, self.start, self.duration = path, start, end - start
         self.width, self.height = width, height
+        self.fps = fps
         self.stop = threading.Event()
         self.sound_ready = threading.Event()
         self.started = threading.Event()
@@ -197,7 +198,7 @@ class _Session:
             else:
                 self.sound_ready.set()
             w, h = self.width, self.height
-            scale = (f"fps={_FPS}:start_time=0:round=up:eof_action=pass,"
+            scale = (f"fps={self.fps}:start_time=0:round=up:eof_action=pass,"
                      f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=fast_bilinear,"
                      f"format=rgb24,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=0x191b32")
             args = ["-map", f"0:{details.video}", "-an", "-vf", scale,
@@ -251,12 +252,12 @@ class Player:
             self._timer = None
             self.stop()
 
-    def _resume(self, path, start, end, width, height):
+    def _resume(self, path, start, end, width, height, fps):
         session = self._session
         if session is None or session.paused_at is None:
             return False
-        displayed = session.start + (session.index - 1) / _FPS
-        if (session.path != path or (width, height) != (session.width, session.height)
+        displayed = session.start + (session.index - 1) / session.fps
+        if (session.path != path or fps != session.fps or (width, height) != (session.width, session.height)
                 or not math.isclose(start, displayed, rel_tol=0, abs_tol=1e-6)
                 or not math.isclose(end, session.start + session.duration, rel_tol=0, abs_tol=1e-6)
                 or not session.pause_audio(False)):
@@ -270,7 +271,7 @@ class Player:
         self._timer = self.root.after(1, self._tick, session)
         return True
 
-    def play(self, path: Path, start: float, end: float, width: int, height: int):
+    def play(self, path: Path, start: float, end: float, width: int, height: int, *, fps=_FPS):
         if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
             self.stop()
             self.on_error("Select a valid playback range.")
@@ -278,10 +279,11 @@ class Player:
         path = Path(path).resolve()
         width = max(2, min(1920, int(width)))
         height = max(2, min(1920, int(height)))
-        if self._resume(path, start, end, width, height):
+        fps = fps if fps in (20,24,30) else _FPS
+        if self._resume(path, start, end, width, height, fps):
             return
         self.stop()
-        session = _Session(path, start, end, width, height)
+        session = _Session(path, start, end, width, height, fps)
         self._session = session
         threading.Thread(target=session.decode, daemon=True).start()
         self._timer = self.root.after(8, self._tick, session)
@@ -310,7 +312,7 @@ class Player:
             return
         frame = None
         # On a busy PC, display the newest due frame instead of building a backlog.
-        while not session.eof and session.sound_ready.is_set() and session.index <= elapsed * _FPS:
+        while not session.eof and session.sound_ready.is_set() and session.index <= elapsed * session.fps:
             try:
                 item = session.frames.get_nowait()
             except queue.Empty:
@@ -336,6 +338,6 @@ class Player:
             if session.clock is None:
                 session.clock = session.last_frame
                 session.started.set()
-            self.on_frame(self._image, session.start + (session.index - 1) / _FPS)
+            self.on_frame(self._image, session.start + (session.index - 1) / session.fps)
         if self._session is session and self.playing:
             self._timer = self.root.after(10, self._tick, session)

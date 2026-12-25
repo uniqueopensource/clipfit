@@ -538,9 +538,13 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
            music_end: float | None = None, music_volume: float = 1.0,
            original_volume: float = 1.0, music_offset: float = 0, songs=None,
            progress: Callable[[float], None] | None = None,
-           cancel: threading.Event | None = None, overwrite: bool = False) -> EncodeResult:
+           cancel: threading.Event | None = None, overwrite: bool = False,
+           quality: str = "balanced") -> EncodeResult:
     """Export an H.264 MP4 within max_bytes. progress receives values from 0 to 1."""
     _check_cancel(cancel)
+    presets = {"fast": "fast", "balanced": "medium", "detail": "slow"}
+    if not isinstance(quality,str) or quality not in presets:
+        raise ClipFitError("Choose Fast, Balanced, or Detail export quality.")
     path = Path(source).resolve()
     track = Path(music).resolve() if music is not None else None
     # Resolve the directory only. Replacing a destination symlink must never
@@ -619,7 +623,7 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
                 edge = min(1920, max(320, int(math.sqrt(video_rate / 0.85))))
                 vf = _shape_filter(aspect, fit, edge) + ",format=yuv420p"
                 common = ["-t", f"{duration:.6f}", "-map", f"0:{details.video}", "-vf", vf,
-                          "-c:v", "libx264", "-threads", "4", "-preset", "fast",
+                          "-c:v", "libx264", "-threads", "4", "-preset", presets[quality],
                           "-b:v", str(video_rate), "-passlogfile", "clipfit-pass",
                           "-map_metadata", "-1", "-map_chapters", "-1"]
                 base = 1 - (.92 if mixing else 1.) * 0.15 ** attempt

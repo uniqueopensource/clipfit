@@ -36,6 +36,15 @@ def _waveform(path, start, length):
     return tuple(math.sqrt(v / scale) for v in peaks)
 
 
+def snap_offset(value, length, points, pixels_per_second, threshold=8):
+    """Snap either clip edge to a visible edit point within a pixel tolerance."""
+    if pixels_per_second <= 0:
+        return value
+    candidates = (p-edge for p in points for edge in (0.,length))
+    nearest = min(candidates, key=lambda option: abs(option-value), default=value)
+    return nearest if abs(nearest-value)*pixels_per_second <= threshold else value
+
+
 @dataclass
 class _Block:
     kind: str
@@ -99,6 +108,7 @@ class Tracks(tk.Frame):
         self.tile_gap = max(2, round(2 * self.scale))
         self.filmstrip = Filmstrip(self, self.tile_size)
         self.thumbnails_visible = True
+        self.snap_enabled = False
         # Fetch waveforms only when their tracks are on screen. A single
         # worker and bounded cache avoid bursts of processes while scrolling.
         self._wave_running = None
@@ -296,15 +306,21 @@ class Tracks(tk.Frame):
 
     def _draw_head(self):
         c = self.canvas
-        c.delete("head")
         x = round(self.xpos(self.head))
         if not self.duration or not self.left <= x <= self.left+self._width:
+            c.delete("head")
             return
         y = c.winfo_height()-13
-        c.create_line(x, 11, x, y, fill=self.colors.PAPER, width=3, tags="head")
-        c.create_line(x, 11, x, y, fill=self.colors.INK, width=1.5, tags="head")
-        c.create_polygon(x-6, 1, x+6, 1, x+6, 10, x, 17, x-6, 10,
-                         fill=self.colors.INK, outline=self.colors.PAPER, tags="head")
+        if c.find_withtag("head-shadow"):
+            c.coords("head-shadow", x,11,x,y)
+            c.coords("head-line", x,11,x,y)
+            c.coords("head-cap", x-6,1,x+6,1,x+6,10,x,17,x-6,10)
+            c.tag_raise("head")
+        else:
+            c.create_line(x, 11, x, y, fill=self.colors.PAPER, width=3, tags=("head","head-shadow"))
+            c.create_line(x, 11, x, y, fill=self.colors.INK, width=1.5, tags=("head","head-line"))
+            c.create_polygon(x-6, 1, x+6, 1, x+6, 10, x, 17, x-6, 10,
+                             fill=self.colors.INK, outline=self.colors.PAPER, tags=("head","head-cap"))
 
     def _ruler(self):
         c = self.canvas
@@ -588,7 +604,12 @@ class Tracks(tk.Frame):
         return self._item(block).get("offset" if block.kind == "layer" else "music_offset", 0.)
 
     def _destination(self, block, origin, x):
-        return max(0., min(self.duration-.05, round(self._origin(block)+(x-origin)/self._scale, 3)))
+        target = self._origin(block)+(x-origin)/self._scale
+        if getattr(self,"snap_enabled",False):
+            length = (block.end-block.start)/block.speed
+            points = [self.head,*self._starts]
+            target = snap_offset(target, length, points, self._scale)
+        return max(0., min(self.duration-.05, round(target,3)))
 
     def _small_music_handle(self, block):
         if (block.kind not in ("music", "song", "layer") or block.right-block.left >= 13

@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import engine, preview
 from .engine import ClipFitError
+from .proxy_cache import segment_key
 
 FPS = 30
 # Sample the frame visible at the selected millisecond. Trimming each input
@@ -266,14 +267,14 @@ def _visible(rows, t):
 
 
 @lru_cache(maxsize=128)
-def _metadata(path, mtime_ns, size):
+def _metadata(path, mtime_ns, size, device, inode, changed_ns):
     """Reuse probe results during scrubbing. Actual exports always probe afresh."""
     return engine._inspect(path)
 
 
 def _scrub_source(p):
     st = p.stat()
-    return _metadata(p, st.st_mtime_ns, st.st_size)
+    return _metadata(p, st.st_mtime_ns, st.st_size, st.st_dev, st.st_ino, st.st_ctime_ns)
 
 
 def _layer(row, source):
@@ -509,11 +510,14 @@ def _join_proxy(work, first_segment, destination, length, size, report, cancel, 
 
 
 def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspect="original",
-           fit="fit", progress=None, cancel=None, overwrite=False, layers=None, songs=None, **music_settings):
+           fit="fit", progress=None, cancel=None, overwrite=False, layers=None, songs=None,
+           proxy_cache=None, proxy_edge=640, quality="balanced", **music_settings):
     """Produce an export or a size-matched sample. Only internal playback ignores the byte limit."""
     engine._check_cancel(cancel)
     if not clips:
         raise ClipFitError("Add a video to the timeline.")
+    if proxy and proxy_edge not in (480,640,960):
+        raise ClipFitError("Choose Fast, Smooth, or Sharp playback.")
     if proxy and sample:
         raise ClipFitError("Choose playback or a quality sample.")
     if not proxy and (not isinstance(cap, int) or cap <= 0):
@@ -530,7 +534,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
         if dest.exists() and p.exists() and p.samefile(dest):
             raise ClipFitError("Save the video separately from your original files.")
         if p not in sources:
-            sources[p] = engine._inspect(p)
+            sources[p] = _scrub_source(p) if proxy else engine._inspect(p)
         edits.append(_clip(dict(item, path=p), sources[p]))
     audio = any(s.info.has_audio for s in sources.values())
     tracks = list(songs or ())
@@ -541,7 +545,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
         if dest.exists() and p.exists() and p.samefile(dest):
             raise ClipFitError("Keep your video layers separate from the export.")
         if p not in sources:
-            sources[p] = engine._inspect(p)
+            sources[p] = _scrub_source(p) if proxy else engine._inspect(p)
         layer, source = _layer(dict(row, path=p), sources[p])
         stack.append((layer, source))
         if source.audio is not None and layer["volume"]:
@@ -552,7 +556,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     engine._track_paths(tracks, dest)
     if tracks:
         music_settings["songs"] = tracks
-    options = dict(aspect=aspect, fit=fit, cancel=cancel, **music_settings)
+    options = dict(aspect=aspect, fit=fit, cancel=cancel, quality=quality, **music_settings)
     first = edits[0]
     if not proxy and len(edits) == 1 and not overlays and not stack and _plain(first):
         if sample:
@@ -564,7 +568,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     length = min(total, 5.) if sample else total
     if sample:
         cap = min(cap, max(8192, round(2048+(cap-2048)*length/total)))
-    size = _dimensions(first, sources[first["path"]].info, aspect, 640 if proxy else 1920)
+    size = _dimensions(first, sources[first["path"]].info, aspect, proxy_edge if proxy else 1920)
     if proxy and music_settings.get("original_volume", 1.) == 0:
         audio = False
     segment_share = .88 if proxy else .43
@@ -580,10 +584,27 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
                 count = round(elapsed*FPS)-frames
                 if count > 0:
                     filename = f"video{i}.mkv"
-                    _segment(c, sources[c["path"]], frames/FPS, count, size, fit, overlays,
-                             audio, filename, work,
-                             lambda f: report(segment_share*min(1., (frames+count*f)/(FPS*length))),
-                             cancel, proxy=proxy, layers=stack)
+                    key = None
+                    if proxy and proxy_cache is not None:
+                        try:
+                            key = segment_key(c, frames/FPS, count, FPS, size, fit, audio, overlays, stack)
+                        except (OSError, TypeError, ValueError):
+                            pass  # Cache misses must never prevent normal rendering.
+                    target = work / filename
+                    if key is None or not proxy_cache.restore(key, target):
+                        _segment(c, sources[c["path"]], frames/FPS, count, size, fit, overlays,
+                                 audio, filename, work,
+                                 lambda f: report(segment_share*min(1., (frames+count*f)/(FPS*length))),
+                                 cancel, proxy=proxy, layers=stack)
+                        engine._check_cancel(cancel)
+                        if key is not None:
+                            try:
+                                # Never save a segment rendered as a source changed.
+                                if key == segment_key(c, frames/FPS, count, FPS, size, fit, audio, overlays, stack):
+                                    proxy_cache.remember(key, target)
+                            except (OSError, TypeError, ValueError):
+                                pass
+                    report(segment_share*min(1., (frames+count)/(FPS*length)))
                     files.append((filename, count))
                     frames += count
                 if elapsed >= length:

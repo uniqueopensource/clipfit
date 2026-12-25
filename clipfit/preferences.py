@@ -22,8 +22,14 @@ class Preferences:
     fit: str = "fit"
     limit_mb: str = "10"
     photo_seconds: int = 5
+    export_quality: str = "balanced"
+    preview_quality: str = "smooth"
 
     def __post_init__(self):
+        if self.preview_quality not in ("fast", "smooth", "sharp"):
+            raise ValueError("Choose Fast, Smooth or Sharp preview.")
+        if self.export_quality not in ("fast", "balanced", "detail"):
+            raise ValueError("Choose Fast, Balanced or Detail export quality.")
         if type(self.show_thumbnails) is not bool:
             raise ValueError("Choose On or Off for timeline thumbnails.")
         if not isinstance(self.layout, str) or self.layout not in project.LAYOUTS:
@@ -130,6 +136,8 @@ class SettingsDialog(tk.Toplevel):
         self.layout = tk.StringVar(self, prefs.layout)
         self.fit = tk.StringVar(self, prefs.fit)
         self.limit_mb = tk.StringVar(self, prefs.limit_mb)
+        self.export_quality = tk.StringVar(self, prefs.export_quality)
+        self.preview_quality = tk.StringVar(self, prefs.preview_quality)
 
         nav = tk.Frame(self, bg=p.PAPER)
         nav.pack(fill="x", padx=self.px(16), pady=self.px(12))
@@ -240,6 +248,9 @@ class SettingsDialog(tk.Toplevel):
         ttk.Combobox(row, textvariable=self.photo_seconds, values=tuple(range(1, 31)), width=5,
                      state="readonly", font=("Segoe UI", 10)).pack(side="left")
         label(row, "seconds", 9, self.colors.MUTED).pack(side="left", padx=(5, 0))
+        row = self._row(page, "Playback preview", "Fast for older PCs, Smooth for normal editing, Sharp for more detail. Export uses original media.")
+        ttk.Combobox(row,textvariable=self.preview_quality,values=("fast","smooth","sharp"),
+                     width=12,state="readonly",font=("Segoe UI",10)).pack()
 
     def _export(self, page):
         row = self._row(page, "Default frame size", "Use this shape for new projects.")
@@ -253,6 +264,10 @@ class SettingsDialog(tk.Toplevel):
         self.size_box.pack(side="left")
         label(row, "MB", 9, self.colors.MUTED).pack(side="left", padx=(5, 0))
         self.size_box.bind("<Return>", lambda _: self.apply())
+        row = self._row(page, "Compression quality",
+                        "Balanced is recommended. Detail takes longer; all modes check the size limit.")
+        ttk.Combobox(row, textvariable=self.export_quality, values=("fast", "balanced", "detail"),
+                     width=12, state="readonly", font=("Segoe UI", 10)).pack()
 
     def reset(self):
         defaults = Preferences()
@@ -265,7 +280,7 @@ class SettingsDialog(tk.Toplevel):
         try:
             prefs = Preferences(show_thumbnails=self.show_thumbnails.get(), layout=self.layout.get(),
                                 fit=self.fit.get(), limit_mb=self.limit_mb.get().strip(),
-                                photo_seconds=int(self.photo_seconds.get()))
+                                photo_seconds=int(self.photo_seconds.get()), export_quality=self.export_quality.get(), preview_quality=self.preview_quality.get())
         except ValueError as exc:
             self.select_page("Export")
             self.size_box.focus_set()

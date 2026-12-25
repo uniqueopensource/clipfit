@@ -26,6 +26,15 @@ ClipFit reads local media by its contents, not just its filename. Use **All file
 
 Drop a mixed batch to add the visual clips first and then each audio track. Audio needs a video or photo in the project. If one file cannot be opened, ClipFit keeps the imported clips and names what it skipped. Unreadable files, links, playlists, network shares, protected media and multipage images are not supported. HEIC and proprietary camera RAW are not supported import formats; use a local JPEG, PNG or MP4 copy. Exports are MP4.
 
+### Performance and compression settings
+
+- Playback preparation stays in the background. You can seek or edit while it works; a changed project cancels stale playback preparation.
+- Preview segments are cached in the current session (up to 256 MiB). An edit can reuse unaffected clips; final export always reads original media.
+- Settings → Editing → Playback preview: Fast (smaller preview, 20 fps), Smooth (up to 30 fps), or Sharp (more detail, 24 fps). Actual speed depends on your computer.
+- Timeline → More → Snap layer and audio to edit points aligns either edge of a secondary clip to nearby main-clip boundaries or the playhead.
+- Settings → Export → Compression quality: Fast, Balanced (default), or Detail. Higher settings may take longer. All use the same maximum-size check; very small limits still require loss of detail. Preview 5s uses the selected export quality.
+- The portable and Store releases are unchanged until the candidate is tested and separately approved.
+
 ## Add layers and sound
 
 - Choose **+ Video track** to place another clip over the main video. Adjust the layer's position, size and opacity for picture-in-picture. The main sequence sets the project duration. Anything past its end is cut off.
