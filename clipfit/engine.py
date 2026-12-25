@@ -225,7 +225,7 @@ def probe_music(source: str | Path) -> float:
         raise ClipFitError("Could not read an audio track. Try a complete MP3, WAV, M4A, FLAC or Opus file.") from exc
 
 
-def _shape_filter(aspect: str, fit: str, edge: int, *, preview: bool = False) -> str:
+def _shape_filter(aspect: str, fit: str, edge: int, *, preview: bool = False, max_edge: int = 1920) -> str:
     """Use the same composition for the timeline, quality sample and final file."""
     if fit not in ("fit", "fill"):
         raise ClipFitError("Choose Fit or Fill for the frame.")
@@ -240,7 +240,7 @@ def _shape_filter(aspect: str, fit: str, edge: int, *, preview: bool = False) ->
     # Even integer multiples keep the exact requested shape in 4:2:0.
     factor = edge // max(x, y)
     if not preview:
-        factor = min(factor, 1920 // x if x > y else 1080 // x)
+        factor = min(factor, max_edge // x if x > y else (max_edge*9//16) // x)
     factor = max(2, factor // 2 * 2)
     w, h = x * factor, y * factor
     if fit == "fill":
@@ -539,9 +539,15 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
            original_volume: float = 1.0, music_offset: float = 0, songs=None,
            progress: Callable[[float], None] | None = None,
            cancel: threading.Event | None = None, overwrite: bool = False,
-           quality: str = "balanced") -> EncodeResult:
+           quality: str = "balanced", max_edge: int | None = None,
+           frame_rate: int | None = None) -> EncodeResult:
     """Export an H.264 MP4 within max_bytes. progress receives values from 0 to 1."""
     _check_cancel(cancel)
+    if max_edge is not None and (type(max_edge) is not int or max_edge not in (1280,1920,3840)):
+        raise ClipFitError("Choose Auto, 720p, 1080p or 4K export resolution.")
+    if frame_rate is not None and (type(frame_rate) is not int or frame_rate not in (24,30,60)):
+        raise ClipFitError("Choose Auto, 24, 30 or 60 fps.")
+    ceiling = max_edge or 1920
     presets = {"fast": "fast", "balanced": "medium", "detail": "slow"}
     if not isinstance(quality,str) or quality not in presets:
         raise ClipFitError("Choose Fast, Balanced, or Detail export quality.")
@@ -592,7 +598,8 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
             audio_rate = min(128000, max(24000, int(budget * 0.15))) if audio_map else 0
             video_rate = min(50_000_000, budget - audio_rate)
             if (details.copy_compatible and start == 0 and end >= info.duration and info.size_bytes <= max_bytes
-                    and aspect == "original" and fit in ("fit", "fill") and not extra_inputs and original_volume == 1):
+                    and aspect == "original" and fit in ("fit", "fill") and not extra_inputs and original_volume == 1
+                    and frame_rate is None and (max_edge is None or max(info.width,info.height) <= max_edge)):
                 with path.open("rb") as src, staged.open("wb") as out:
                     copied = 0
                     while chunk := src.read(1024 * 1024):
@@ -620,8 +627,10 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
             for attempt in range(3):
                 # Reduce dimensions when there are too few bits to represent
                 # all source pixels. Preserve portrait/landscape orientation.
-                edge = min(1920, max(320, int(math.sqrt(video_rate / 0.85))))
-                vf = _shape_filter(aspect, fit, edge) + ",format=yuv420p"
+                edge = min(ceiling, max(320, int(math.sqrt(video_rate / 0.85))))
+                vf = _shape_filter(aspect, fit, edge, max_edge=ceiling) + ",format=yuv420p"
+                if frame_rate is not None:
+                    vf = f"fps={frame_rate}," + vf
                 common = ["-t", f"{duration:.6f}", "-map", f"0:{details.video}", "-vf", vf,
                           "-c:v", "libx264", "-threads", "4", "-preset", presets[quality],
                           "-b:v", str(video_rate), "-passlogfile", "clipfit-pass",

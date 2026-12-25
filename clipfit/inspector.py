@@ -366,6 +366,10 @@ class Inspector(tk.Frame):
         self._slider("Vertical", "y", 0, 1., .01, percent)
         self._slider("Opacity", "opacity", 0, 1., .01, percent)
         self._reset("Reset placement", dict(scale=.35, x=.95, y=.95, opacity=1.))
+        count=len(self.data.get("motion",[]))
+        _label(self.body,f"Position animation: {count} keyframes",bold=True).pack(fill="x",pady=(10,2))
+        _button(self.body,"Edit motion keyframes…",lambda:self.on_update(self.kind,self.index,{"motion_edit":True})).pack(fill="x")
+        _label(self.body,"Keyframes override static X and Y during playback.",color=self.colors.MUTED,wraplength=190).pack(fill="x")
 
     def _effects(self):
         self._slider("Intensity", "intensity", 0, 1, .01, lambda n: f"{n:.0%}")

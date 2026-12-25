@@ -12,6 +12,16 @@ def stamp(value):
     return f"{result}.{millis:03}".rstrip("0") if millis else result
 
 
+def timecode(value, fps=30):
+    """Non-drop-frame project timecode; frames are on the editor's frame grid."""
+    if type(fps) is not int or fps<=0:raise ValueError("Invalid frame rate.")
+    frames=max(0,round(value*fps))
+    seconds,frame=divmod(frames,fps)
+    minutes,second=divmod(seconds,60)
+    hour,minute=divmod(minutes,60)
+    return f"{hour:02}:{minute:02}:{second:02}:{frame:02}"
+
+
 class TrimTimeline(tk.Canvas):
     inset = 14
 

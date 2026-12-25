@@ -11,7 +11,7 @@ import tempfile
 import re
 from pathlib import Path
 from PIL import Image, ImageOps
-from . import engine
+from . import engine, motion
 
 LAYOUTS = {"Original size": "original", "YouTube video   16:9": "16:9", "YouTube Shorts   9:16": "9:16",
            "Instagram Reels   9:16": "9:16", "Instagram Story   9:16": "9:16",
@@ -34,6 +34,27 @@ def locate(clips, t):
             return i, max(c['start'], min(c['end']-.001, c['start']+t*c['speed']))
         t -= length(c)
     raise ValueError('Add a video or photo first.')
+
+
+def edit_points(clips, layers=(), overlays=(), songs=(), music=None, markers=()):
+    """Return bounded cut/track edges in project seconds."""
+    total=duration(clips)
+    points={0.,total}
+    t=0.
+    for clip in clips:
+        t+=length(clip)
+        points.add(t)
+    for row in layers:
+        start=row.get("offset",0.)
+        points.update((start,start+length(row)))
+    for row in overlays:
+        points.update((row["start"],row["end"]))
+    for row in [*songs, music or {}]:
+        if row.get("music") and row.get("music_end") is not None:
+            start=row.get("music_offset",0.)
+            points.update((start,start+(row["music_end"]-row["music_start"])/row.get("speed",1.)))
+    points.update(row["time"] for row in markers if 0<=row["time"]<=total)
+    return sorted({max(0.,min(total,float(x))) for x in points if math.isfinite(x)})
 
 
 def new_clip(path):
@@ -59,7 +80,7 @@ def photo_clip(source, target, *, duration=5.0):
                            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
 
 
-def save(path, clips, overlays, music, layout, fit, limit, layers=None, songs=None):
+def save(path, clips, overlays, music, layout, fit, limit, layers=None, songs=None, markers=None):
     """Persist project edits, copying media that would disappear on exit."""
     path = Path(path).absolute()
     if path.suffix.lower() != '.clipfit':
@@ -126,6 +147,11 @@ def save(path, clips, overlays, music, layout, fit, limit, layers=None, songs=No
                 layers=[video_reference(c) for c in layers or ()],
                 songs=[audio_reference(m) for m in songs or ()],
                 layout=layout, fit=fit, limit=limit)
+    if markers is not None:
+        data["markers"]=normalize_markers(markers)
+    # An older editor must not silently discard a new project's motion/markers.
+    if data.get("markers") or any(c.get("motion") for c in data["layers"]):
+        data["version"]=2
     temp = None
     try:
         with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False, encoding='utf-8') as f:
@@ -209,14 +235,14 @@ def _overlay(folder, row):
     return item
 
 
-def _read(path, with_tracks):
+def _read(path, with_tracks, with_markers=False):
     from .sequence import EFFECTS, TRANSITIONS
 
     if not path.is_file() or path.suffix.lower() != '.clipfit':
         raise ValueError('Open a .clipfit project file.')
     with path.open(encoding='utf-8-sig') as f:
         data = json.load(f)
-    if (type(data['version']) is not int or data['version'] != 1 or
+    if (type(data['version']) is not int or data['version'] not in (1,2) or
             not isinstance(data['clips'], list) or not data['clips'] or
             not isinstance(data['overlays'], list) or
             not isinstance(data.get('layers', []), list) or
@@ -264,6 +290,8 @@ def _read(path, with_tracks):
                      y=number(x.get('y', .5), 0, 1),
                      scale=number(x.get('scale', 1), .1, 1),
                      opacity=number(x.get('opacity', 1), 0, 1))
+            if 'motion' in x:
+                c['motion']=motion.normalize(x['motion'],c['duration'])
         return c
 
     def audio(m, primary=False):
@@ -293,16 +321,34 @@ def _read(path, with_tracks):
     clips = [video(x) for x in data['clips']]
     overlays = [_overlay(path.parent, row) for row in data['overlays']]
     base = clips, overlays, audio(data['music'], primary=True), data['layout'], data['fit'], str(data['limit'])
-    if not with_tracks:
+    if not with_tracks and not with_markers:
         return base
     layers = [video(x, layer=True) for x in data.get('layers', [])]
     songs = [audio(m) for m in data.get('songs', [])]
-    return (*base, layers, songs)
+    result=(*base, layers, songs)
+    return (*result,normalize_markers(data.get("markers",[]))) if with_markers else result
 
 
-def read(path, *, with_tracks=False):
+def normalize_markers(rows):
+    if not isinstance(rows,list) or len(rows)>2000:
+        raise ValueError("Use at most 2,000 timeline markers.")
+    result=[]
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={"time","label"}:
+            raise ValueError("Invalid timeline marker.")
+        label=row["label"]
+        if not isinstance(label,str) or not 0<len(label.strip())<=48 or any(ord(c)<32 for c in label):
+            raise ValueError("Use a marker label of 1 to 48 visible characters.")
+        result.append(dict(time=number(row["time"],0,1e9),label=label.strip()))
+    result.sort(key=lambda row:row["time"])
+    if any(b["time"]-a["time"]<.001 for a,b in zip(result,result[1:])):
+        raise ValueError("Timeline markers must have different times.")
+    return result
+
+
+def read(path, *, with_tracks=False, with_markers=False):
     """Load a project. Request tracks for additional video and music layers."""
     try:
-        return _read(Path(path).resolve(), with_tracks)
+        return _read(Path(path).resolve(), with_tracks, with_markers)
     except (KeyError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
         raise ValueError('The project file contains incomplete or invalid data.') from exc

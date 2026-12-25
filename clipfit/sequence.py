@@ -15,7 +15,7 @@ import tempfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from . import engine, preview
+from . import engine, preview, motion
 from .engine import ClipFitError
 from .proxy_cache import segment_key
 
@@ -89,10 +89,10 @@ def _plain(c):
             and (c["effect"] == "None" or not c["intensity"]))
 
 
-def _dimensions(c, info, aspect, edge, canvas=None):
+def _dimensions(c, info, aspect, edge, canvas=None, max_edge=1920):
     if aspect in engine._SHAPES:
         w, h = engine._SHAPES[aspect]
-        k = max(2, min(edge//max(w, h), (1920 if w > h else 1080)//w)//2*2)
+        k = max(2, min(edge//max(w, h), (max_edge if w > h else max_edge*9//16)//w)//2*2)
         return w*k, h*k
     if aspect != "original":
         raise ClipFitError("Choose a video shape.")
@@ -284,6 +284,10 @@ def _layer(row, source):
     clip["scale"] = _number(row.get("scale", 1.), .1, 1.)
     for k in ("x", "y"):
         clip[k] = _number(row.get(k, .5), 0., 1.)
+    try:
+        clip["motion"]=motion.normalize(row.get("motion",[]),source.info.duration)
+    except ValueError as exc:
+        raise ClipFitError(str(exc)) from exc
     return clip, source
 
 
@@ -299,7 +303,7 @@ def _placement(c, source, size):
     return (nw, nh), round((w-nw)*c["x"]/2)*2, round((h-nh)*c["y"]/2)*2
 
 
-def _inputs_and_graph(group, graph, size, offset, duration=None):
+def _inputs_and_graph(group, graph, size, offset, duration=None, fps=FPS):
     """Overlay the visible videos in order on the same clock as the main clip.
 
     Input seeking is repeated at each cut so an overlay may span any number
@@ -313,6 +317,15 @@ def _inputs_and_graph(group, graph, size, offset, duration=None):
         start = max(0., c["offset"]-offset)
         placement, x, y = _placement(c, source, size)
         speed = c["speed"]
+        if c.get("motion"):
+            if duration is None:
+                mx,my=motion.position(c["motion"], c["start"]+local*speed,(c["x"],c["y"]))
+                x=round((size[0]-placement[0])*mx/2)*2
+                y=round((size[1]-placement[1])*my/2)*2
+            else:
+                base=c["start"]+(offset-c["offset"])*speed
+                x=motion.expression(c["motion"],"x",base,speed,size[0]-placement[0])
+                y=motion.expression(c["motion"],"y",base,speed,size[1]-placement[1])
         source_start = min(c["start"]+local*speed, max(c["start"], c["end"]-.001))
         inputs.extend([*engine._INPUT, *engine._seek(source_start, keyframe=True),
                        "-threads", "1", "-i", str(c["path"])])
@@ -321,7 +334,7 @@ def _inputs_and_graph(group, graph, size, offset, duration=None):
             when = ""
         else:
             stop = min(duration, c["offset"]+c["duration"]-offset)
-            timing = (f"setpts=PTS/{speed:.8f},fps={FPS}:start_time=0,"
+            timing = (f"setpts=PTS/{speed:.8f},fps={fps}:start_time=0,"
                       f"tpad=stop_mode=clone:stop_duration={stop-start:.6f},"
                       f"trim=duration={stop-start:.8f},setpts=PTS-STARTPTS+{local:.8f}/TB")
             when = f":enable='gte(t,{start:.9f})*lt(t,{stop:.9f})'"
@@ -351,7 +364,8 @@ def _groups(layers, offset, length=None):
                 (length is not None and c["offset"] >= offset+length)):
             continue
         group.append((c, source))
-        if len(group) == 8:
+        # Animated expressions are longer; limit group width on Windows.
+        if len(group) >= (4 if any(row.get("motion") for row,_ in group) else 8):
             yield group
             group = []
     if group:
@@ -427,11 +441,11 @@ def _titles(rows, offset, duration, size, work, cancel):
 
 
 def _segment(c, source, offset, frames, size, fit, overlays, audio, filename, work, update, cancel,
-             *, proxy=False, layers=()):
-    length = frames/FPS
+             *, proxy=False, layers=(), fps=FPS):
+    length = frames/fps
     speed = c["speed"]
     title_input = _titles(overlays, offset, length, size, work, cancel)
-    timing = (f"setpts=PTS/{speed:.8f},fps={FPS}:start_time=0,"
+    timing = (f"setpts=PTS/{speed:.8f},fps={fps}:start_time=0,"
               f"tpad=stop_mode=clone:stop_duration={length:.6f},trim=end_frame={frames},setpts=PTS-STARTPTS")
     graph = _picture(c, size, fit, source.video, timing)
     inputs = [*engine._INPUT, *engine._seek(c["start"], keyframe=True),
@@ -447,10 +461,10 @@ def _segment(c, source, offset, frames, size, fit, overlays, audio, filename, wo
             if c["fade"]:
                 sound += (f",afade=t=in:st=0:d={c['fade']:.6f},"
                           f"afade=t=out:st={c['duration']-c['fade']:.6f}:d={c['fade']:.6f}")
-        graph += f";{sound},atrim=end_sample={frames*1600},asetpts=PTS-STARTPTS[a]"
+        graph += f";{sound},atrim=end_sample={frames*48000//fps},asetpts=PTS-STARTPTS[a]"
         maps.extend(["-map", "[a]", "-c:a", "pcm_s16le"])
     # One-second keyframe intervals keep seeking responsive in the player.
-    quality = (["-preset", "ultrafast", "-crf", "21", "-g", str(FPS)] if proxy else
+    quality = (["-preset", "ultrafast", "-crf", "21", "-g", str(fps)] if proxy else
                ["-preset", "veryfast", "-crf", "14"])
     groups = list(_groups(layers, offset, length)) or [[]]
     previous = None
@@ -458,7 +472,7 @@ def _segment(c, source, offset, frames, size, fit, overlays, audio, filename, wo
         engine._check_cancel(cancel)
         last = index == len(groups)-1
         target = filename if last else f"stack{index}.mkv"
-        extra, graph, output = _inputs_and_graph(group, graph, size, offset, length)
+        extra, graph, output = _inputs_and_graph(group, graph, size, offset, length, fps)
         if last and title_input:
             graph += f";{output}[{len(group)+1}:v]overlay=x=0:y=0:repeatlast=1[captioned]"
             output = "[captioned]"
@@ -511,11 +525,17 @@ def _join_proxy(work, first_segment, destination, length, size, report, cancel, 
 
 def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspect="original",
            fit="fit", progress=None, cancel=None, overwrite=False, layers=None, songs=None,
-           proxy_cache=None, proxy_edge=640, quality="balanced", **music_settings):
+           proxy_cache=None, proxy_edge=640, quality="balanced", max_edge=None, frame_rate=None, **music_settings):
     """Produce an export or a size-matched sample. Only internal playback ignores the byte limit."""
     engine._check_cancel(cancel)
     if not clips:
         raise ClipFitError("Add a video to the timeline.")
+    if max_edge is not None and (type(max_edge) is not int or max_edge not in (1280,1920,3840)):
+        raise ClipFitError("Choose Auto, 720p, 1080p or 4K export resolution.")
+    if frame_rate is not None and (type(frame_rate) is not int or frame_rate not in (24,30,60)):
+        raise ClipFitError("Choose Auto, 24, 30 or 60 fps.")
+    fps = FPS if proxy else (frame_rate or FPS)
+    ceiling = max_edge or 1920
     if proxy and proxy_edge not in (480,640,960):
         raise ClipFitError("Choose Fast, Smooth, or Sharp playback.")
     if proxy and sample:
@@ -556,7 +576,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     engine._track_paths(tracks, dest)
     if tracks:
         music_settings["songs"] = tracks
-    options = dict(aspect=aspect, fit=fit, cancel=cancel, quality=quality, **music_settings)
+    options = dict(aspect=aspect, fit=fit, cancel=cancel, quality=quality, max_edge=max_edge, frame_rate=frame_rate, **music_settings)
     first = edits[0]
     if not proxy and len(edits) == 1 and not overlays and not stack and _plain(first):
         if sample:
@@ -568,7 +588,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     length = min(total, 5.) if sample else total
     if sample:
         cap = min(cap, max(8192, round(2048+(cap-2048)*length/total)))
-    size = _dimensions(first, sources[first["path"]].info, aspect, proxy_edge if proxy else 1920)
+    size = _dimensions(first, sources[first["path"]].info, aspect, proxy_edge if proxy else ceiling, max_edge=1920 if proxy else ceiling)
     if proxy and music_settings.get("original_volume", 1.) == 0:
         audio = False
     segment_share = .88 if proxy else .43
@@ -581,30 +601,30 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
             for i, c in enumerate(edits):
                 engine._check_cancel(cancel)
                 elapsed = min(length, elapsed + c["duration"])
-                count = round(elapsed*FPS)-frames
+                count = round(elapsed*fps)-frames
                 if count > 0:
                     filename = f"video{i}.mkv"
                     key = None
                     if proxy and proxy_cache is not None:
                         try:
-                            key = segment_key(c, frames/FPS, count, FPS, size, fit, audio, overlays, stack)
+                            key = segment_key(c, frames/fps, count, fps, size, fit, audio, overlays, stack)
                         except (OSError, TypeError, ValueError):
                             pass  # Cache misses must never prevent normal rendering.
                     target = work / filename
                     if key is None or not proxy_cache.restore(key, target):
-                        _segment(c, sources[c["path"]], frames/FPS, count, size, fit, overlays,
+                        _segment(c, sources[c["path"]], frames/fps, count, size, fit, overlays,
                                  audio, filename, work,
-                                 lambda f: report(segment_share*min(1., (frames+count*f)/(FPS*length))),
-                                 cancel, proxy=proxy, layers=stack)
+                                 lambda f: report(segment_share*min(1., (frames+count*f)/(fps*length))),
+                                 cancel, proxy=proxy, layers=stack, fps=fps)
                         engine._check_cancel(cancel)
                         if key is not None:
                             try:
                                 # Never save a segment rendered as a source changed.
-                                if key == segment_key(c, frames/FPS, count, FPS, size, fit, audio, overlays, stack):
+                                if key == segment_key(c, frames/fps, count, fps, size, fit, audio, overlays, stack):
                                     proxy_cache.remember(key, target)
                             except (OSError, TypeError, ValueError):
                                 pass
-                    report(segment_share*min(1., (frames+count)/(FPS*length)))
+                    report(segment_share*min(1., (frames+count)/(fps*length)))
                     files.append((filename, count))
                     frames += count
                 if elapsed >= length:
@@ -614,7 +634,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
             # A silent Matroska clip can report its last frame's start as the
             # duration. Keep every frame by scheduling joins on our frame grid.
             (work / "clips.txt").write_text(
-                "".join(f"file {name}\nduration {count/FPS:.9f}\n" for name, count in files),
+                "".join(f"file {name}\nduration {count/fps:.9f}\n" for name, count in files),
                 encoding="ascii")
             if proxy:
                 return _join_proxy(work, work / files[0][0], dest, length, size,

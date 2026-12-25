@@ -35,6 +35,16 @@ Drop a mixed batch to add the visual clips first and then each audio track. Audi
 - Settings → Export → Compression quality: Fast, Balanced (default), or Detail. Higher settings may take longer. All use the same maximum-size check; very small limits still require loss of detail. Preview 5s uses the selected export quality.
 - The portable and Store releases are unchanged until the candidate is tested and separately approved.
 
+### Professional timeline, motion and output (development candidate)
+
+- Drag the divider above the timeline to change its height; double-click it to restore the standard layout. Choose frame timecode under View (30 fps project grid, non-drop-frame).
+- **Home / End** jumps to the project ends. **Alt+Left / Alt+Right** jumps between clip boundaries, other track edges and named markers.
+- Timeline → More → Add or rename timeline marker (Ctrl+Shift+M). Markers are saved with the project and stay at their project times when clips change. Click a visible marker or step between edit points.
+- **Ctrl+Shift+Q / W** trims the main clip to the playhead. This only changes the main sequence; separate video, audio and text tracks keep their existing project times.
+- Select a video layer, open its Layer inspector, and choose **Edit motion keyframes**. Enter source seconds and X/Y positions; add or replace up to 16 points per layer. Position is interpolated through the points, including across main-track cuts. Trim, split and speed changes retain source-time keyframes. Scaling and opacity remain static. Projects with motion or markers use project format 2 so older editors cannot silently resave and erase them; use Save As to retain a copy of the original project.
+- Timeline → More → **Audio mixer** opens a single panel for original-source master gain, clip and layer gain, and music tracks. Mute and restore or adjust several values, then apply together (undoable).
+- Settings → Format: choose Auto, 720p, 1080p or 4K resolution ceiling, and Auto, 24, 30 or 60 fps. Exact output is constrained by source dimensions, chosen shape and size budget; 60 fps does not invent motion between source frames. Preview proxies remain independent from final output.
+
 ## Add layers and sound
 
 - Choose **+ Video track** to place another clip over the main video. Adjust the layer's position, size and opacity for picture-in-picture. The main sequence sets the project duration. Anything past its end is cut off.

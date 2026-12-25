@@ -24,8 +24,14 @@ class Preferences:
     photo_seconds: int = 5
     export_quality: str = "balanced"
     preview_quality: str = "smooth"
+    export_resolution: str = "Auto"
+    export_fps: str = "Auto"
 
     def __post_init__(self):
+        if self.export_resolution not in ("Auto","720p","1080p","4K"):
+            raise ValueError("Choose Auto, 720p, 1080p or 4K.")
+        if self.export_fps not in ("Auto","24","30","60"):
+            raise ValueError("Choose Auto, 24, 30 or 60 fps.")
         if self.preview_quality not in ("fast", "smooth", "sharp"):
             raise ValueError("Choose Fast, Smooth or Sharp preview.")
         if self.export_quality not in ("fast", "balanced", "detail"):
@@ -117,7 +123,7 @@ def _preview(mode, width):
 
 class SettingsDialog(tk.Toplevel):
     """Stage all changes until Apply; the editor still owns the live theme."""
-    CATEGORIES = ("Appearance", "Editing", "Export")
+    CATEGORIES = ("Appearance", "Editing", "Export", "Format")
 
     def __init__(self, parent, prefs, theme, on_apply):
         super().__init__(parent)
@@ -138,6 +144,8 @@ class SettingsDialog(tk.Toplevel):
         self.limit_mb = tk.StringVar(self, prefs.limit_mb)
         self.export_quality = tk.StringVar(self, prefs.export_quality)
         self.preview_quality = tk.StringVar(self, prefs.preview_quality)
+        self.export_resolution = tk.StringVar(self,prefs.export_resolution)
+        self.export_fps = tk.StringVar(self,prefs.export_fps)
 
         nav = tk.Frame(self, bg=p.PAPER)
         nav.pack(fill="x", padx=self.px(16), pady=self.px(12))
@@ -147,7 +155,7 @@ class SettingsDialog(tk.Toplevel):
             tab = self._button(nav, name, lambda n=name: self.select_page(n))
             tab.grid(row=0, column=i, sticky="ew", padx=2)
             tab.bind("<Left>", lambda _, n=i: self.select_page(self.CATEGORIES[n - 1]))
-            tab.bind("<Right>", lambda _, n=i: self.select_page(self.CATEGORIES[(n + 1) % 3]))
+            tab.bind("<Right>", lambda _, n=i: self.select_page(self.CATEGORIES[(n + 1) % len(self.CATEGORIES)]))
             self.tabs[name] = tab
         tk.Frame(self, height=1, bg=p.LINE).pack(fill="x")
 
@@ -157,6 +165,7 @@ class SettingsDialog(tk.Toplevel):
         self._appearance(self.pages["Appearance"])
         self._editing(self.pages["Editing"])
         self._export(self.pages["Export"])
+        self._format(self.pages["Format"])
 
         self.status = label(self, size=9, color=p.ERROR, width=1)
         self.status.pack(fill="x", padx=self.px(20), pady=(0, self.px(5)))
@@ -268,6 +277,11 @@ class SettingsDialog(tk.Toplevel):
                         "Balanced is recommended. Detail takes longer; all modes check the size limit.")
         ttk.Combobox(row, textvariable=self.export_quality, values=("fast", "balanced", "detail"),
                      width=12, state="readonly", font=("Segoe UI", 10)).pack()
+    def _format(self,page):
+        row = self._row(page,"Resolution ceiling","Auto balances detail and size. 4K needs sufficient bitrate and source resolution.")
+        ttk.Combobox(row,textvariable=self.export_resolution,values=("Auto","720p","1080p","4K"),width=12,state="readonly").pack()
+        row = self._row(page,"Output frame rate","Auto keeps a single unedited source rate; edited timelines default to 30 fps.")
+        ttk.Combobox(row,textvariable=self.export_fps,values=("Auto","24","30","60"),width=12,state="readonly").pack()
 
     def reset(self):
         defaults = Preferences()
@@ -280,7 +294,8 @@ class SettingsDialog(tk.Toplevel):
         try:
             prefs = Preferences(show_thumbnails=self.show_thumbnails.get(), layout=self.layout.get(),
                                 fit=self.fit.get(), limit_mb=self.limit_mb.get().strip(),
-                                photo_seconds=int(self.photo_seconds.get()), export_quality=self.export_quality.get(), preview_quality=self.preview_quality.get())
+                                photo_seconds=int(self.photo_seconds.get()), export_quality=self.export_quality.get(), preview_quality=self.preview_quality.get(),
+                                export_resolution=self.export_resolution.get(),export_fps=self.export_fps.get())
         except ValueError as exc:
             self.select_page("Export")
             self.size_box.focus_set()

@@ -12,7 +12,8 @@ def make_sample(source: Path, destination: Path, max_bytes: int, *,
                 music: str | Path | None = None, music_start: float = 0,
                 music_end: float | None = None, music_volume: float = 1.0,
                 original_volume: float = 1.0, music_offset: float = 0, songs=None,
-                cancel: Event | None = None, quality: str = "balanced") -> EncodeResult:
+                cancel: Event | None = None, quality: str = "balanced", max_edge: int | None = None,
+                frame_rate: int | None = None) -> EncodeResult:
     """Preview up to five seconds. Scene complexity can change final quality."""
     duration = probe(source).duration
     end = duration if end is None else end
@@ -27,4 +28,4 @@ def make_sample(source: Path, destination: Path, max_bytes: int, *,
     return encode(source, destination, cap, start=start, end=start + sample,
                   aspect=aspect, fit=fit, music=music, music_start=music_start,
                   music_end=music_end, music_volume=music_volume,
-                  original_volume=original_volume, music_offset=music_offset, songs=songs, cancel=cancel, quality=quality)
+                  original_volume=original_volume, music_offset=music_offset, songs=songs, cancel=cancel, quality=quality, max_edge=max_edge, frame_rate=frame_rate)

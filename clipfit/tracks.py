@@ -84,6 +84,7 @@ class Tracks(tk.Frame):
         self.layers, self.songs = [], []
         self._starts = [0.]
         self._caption_rows = {}
+        self.markers = []
         self.canvas = tk.Canvas(self, bg=self.colors.PAPER, width=380, height=182, takefocus=1,
                                 highlightthickness=0, borderwidth=0)
         self.canvas.pack(fill="both", expand=True)
@@ -91,6 +92,7 @@ class Tracks(tk.Frame):
         self.tiny = font.Font(self, family="Segoe UI", size=9)
         self.left = max(106, self.labels.measure("Music 99") + 52)
         self.ruler = max(31, self.tiny.metrics("linespace") + 15)
+        self.ruler_base=self.ruler
         self.tick_spacing = max(96, self.tiny.measure("00:00:00.0") + 25)
         self.clips, self.overlays = [], []
         self.music, self.photos, self._tiles = {}, {}, {}
@@ -131,6 +133,11 @@ class Tracks(tk.Frame):
     def refresh_theme(self):
         self.redraw()
 
+    def set_markers(self, markers):
+        self.markers=list(markers)
+        self.ruler=self.ruler_base+(16 if self.markers else 0)
+        self.redraw()
+
     def set_thumbnails_visible(self, enabled):
         if self.thumbnails_visible != bool(enabled):
             self.thumbnails_visible = bool(enabled)
@@ -144,12 +151,14 @@ class Tracks(tk.Frame):
             self._poll_id = None
         super().destroy()
 
-    def update_project(self, clips, overlays, music, selected, photos, layers=None, songs=None):
+    def update_project(self, clips, overlays, music, selected, photos, layers=None, songs=None, markers=None):
         if selected != self.selected:
             self._bring_into_view = True
         self.clips, self.overlays = clips, overlays
         self.layers, self.songs = layers or [], songs or []
         self.music, self.selected, self.photos = music or {}, selected, photos or {}
+        self.markers = list(markers or ())
+        self.ruler=self.ruler_base+(16 if self.markers else 0)
         starts = [0.]
         for c in clips:
             starts.append(starts[-1] + (c["end"] - c["start"]) / c.get("speed", 1.))
@@ -334,6 +343,23 @@ class Tracks(tk.Frame):
                           fill=self.colors.TICK if i % 5 == 0 else self.colors.BORDER)
             if i % 5 == 0 and x+12+self.tiny.measure(stamp(i*minor)) < self.left+self._width:
                 c.create_text(x+8, (self.ruler-11)//2, text=stamp(i*minor), anchor="w", font=self.tiny, fill=self.colors.MUTED)
+        # Keep marker labels out of the media lanes; draw only visible markers.
+        last_label=-1e9
+        for row in self.markers:
+            t=row["time"]
+            if not self.offset <= t <= min(self.duration,self.offset+self._span):
+                continue
+            x=round(self.xpos(t))
+            y=8
+            c.create_polygon(x-4,y,x,y-5,x+4,y,x,y+5, fill=self.colors.TEAL,
+                             outline=self.colors.PAPER,tags="timeline-marker")
+            # A minimum gap keeps dense marker groups readable.
+            label=row["label"]
+            tw=self.tiny.measure(label)
+            if x>=last_label+6 and x+tw+8<self.left+self._width:
+                c.create_text(x+6,y-4,text=label,font=self.tiny,fill=self.colors.TEAL,
+                              anchor="w",tags="timeline-marker")
+                last_label=x+tw+6
         if self.factor > 1:
             y = c.winfo_height()-8
             l, r = self._thumb()
@@ -480,11 +506,22 @@ class Tracks(tk.Frame):
                 edits.append("Fade")
             if clip.get("volume") == 0:
                 edits.append("Muted")
+            if clip.get("motion"):
+                edits.append("Motion")
             if edits:
                 text = "  ·  ".join(edits)
                 width = min(b-a-17, self.labels.measure(text)+15)
                 c.create_rectangle(b-7-width, t+2, b-7, t+20, fill=self.colors.ACTION, width=0)
                 self._caption(b-2-width, t+11, width-9, text)
+        if block.kind=="layer":
+            clip=self.layers[block.index]
+            for point in clip.get("motion",[]):
+                if not block.start<=point["time"]<=block.end:continue
+                x=round(block.left+(point["time"]-block.start)/block.speed*self._scale)
+                y=d-7
+                if a+3<=x<=b-3:
+                    c.create_polygon(x-4,y,x,y-4,x+4,y,x,y+4,
+                                     fill=self.colors.TEAL,outline=self.colors.PAPER,tags="motion-keyframe")
         if block.key == self.selected:
             c.create_rectangle(a, t, b-1, d-1, outline=self.colors.ACCENT, width=2)
             for x, edge in ((a+3, block.left), (b-4, block.right)):
@@ -607,7 +644,7 @@ class Tracks(tk.Frame):
         target = self._origin(block)+(x-origin)/self._scale
         if getattr(self,"snap_enabled",False):
             length = (block.end-block.start)/block.speed
-            points = [self.head,*self._starts]
+            points = [self.head,*self._starts,*[row["time"] for row in getattr(self,"markers",()) if row["time"]<=self.duration]]
             target = snap_offset(target, length, points, self._scale)
         return max(0., min(self.duration-.05, round(target,3)))
 
@@ -675,6 +712,13 @@ class Tracks(tk.Frame):
                     self.redraw()
                     break
             return
+        if self.markers and y<=16:
+            visible=[row for row in self.markers if self.offset<=row["time"]<=min(self.duration,self.offset+self._span)]
+            marker=min(visible,key=lambda row:abs(self.xpos(row["time"])-x),default=None)
+            if marker is not None and abs(self.xpos(marker["time"])-x)<=8:
+                self.drag=("ruler",x,None)
+                self._scrub(marker["time"])
+                return
         block, grip = self._hit(x, y)
         self.drag = (grip, x, block)
         if block:

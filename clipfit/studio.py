@@ -15,18 +15,19 @@ import tempfile
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from uuid import uuid4
 
 from PIL import Image, ImageOps, ImageTk
-from . import captions, engine, media_import, preferences, project, sequence, soundtools, stock
+from . import captions, engine, media_import, preferences, project, sequence, soundtools, stock, mixer
 from .icons import icon
 from .inspector import Inspector
 from .library_panel import LibraryPanel
 from .music import MusicDialog
 from .player import Player
 from .proxy_cache import ProxyCache
-from .timeline import stamp
+from .motion_dialog import MotionDialog
+from .timeline import stamp, timecode
 from .tracks import Tracks
 from .ui import ClipFitApp, label, open_video
 from .appearance import Appearance, colors, display_scale, enable_system_dpi
@@ -114,6 +115,12 @@ def timeline_height(window_height, scale, tall=False):
                              window_height - round(210 * min(scale, 1.5))))
 
 
+def bounded_timeline_height(window_height, scale, requested):
+    lower=min(round(180*scale),round(window_height*.31))
+    upper=max(lower,min(round(window_height*.62),window_height-round(220*min(scale,1.5))))
+    return max(lower,min(upper,int(requested)))
+
+
 def preview_edge(view_width, view_height, frame_width, frame_height):
     """Fit a paused preview to the viewer's physical pixels, up to 2K."""
     fitted = min(view_width / frame_width, view_height / frame_height)
@@ -144,9 +151,13 @@ class Studio:
         self.show_library=tk.BooleanVar(root,value=True)
         self.show_inspector=tk.BooleanVar(root,value=True)
         self.tall_timeline=tk.BooleanVar(root,value=False)
+        self.show_timecode=tk.BooleanVar(root,value=False)
+        self.timeline_custom=None
+        self.timeline_drag=None
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.clips,self.overlays,self.music=[],[],{}
         self.layers,self.songs=[],[]
+        self.markers=[]
         self.frames=OrderedDict()
         self.items,self.photos={},{}
         self.history,self.future=[],[]
@@ -280,6 +291,12 @@ class Studio:
         frame=self.timeline_area=tk.Frame(self.root,bg=self.colors.PAPER,height=232)
         frame.pack(side='bottom',fill='x',padx=9)
         frame.pack_propagate(False)
+        grip=tk.Frame(frame,height=max(4,round(5*self.scale)),bg=self.colors.BORDER,cursor="sb_v_double_arrow")
+        grip.pack(fill="x")
+        grip.bind("<ButtonPress-1>",self.begin_timeline_resize)
+        grip.bind("<B1-Motion>",self.drag_timeline_resize)
+        grip.bind("<ButtonRelease-1>",lambda _:setattr(self,"timeline_drag",None))
+        grip.bind("<Double-Button-1>",lambda _:self.reset_timeline_resize())
         toolbar=tk.Frame(frame,bg=self.colors.PAPER,padx=7,pady=4)
         toolbar.pack(fill='x')
         self.scissors=icon('Split',True,round(16 * self.scale),master=self.root)
@@ -304,7 +321,13 @@ class Studio:
         self.more.add_separator()
         for name,action in [('Insert videos here…',lambda:self.choose(True)),
                  ('Lock or unlock selected track',self.toggle_lock),('Mute or restore sound',self.mute),
-                 ('Edit selected music…',self.sound),('Record voice-over…',self.voice),
+                 ('Edit selected music…',self.sound),('Audio mixer…',self.audio_mixer),('Record voice-over…',self.voice),
+                 ('Layer motion keyframes…',self.layer_motion),
+                 ('Add or rename timeline marker…',self.add_marker),
+                 ('Remove marker near playhead',self.remove_marker),
+                 ('Previous edit point',lambda:self.jump_edit(-1)),('Next edit point',lambda:self.jump_edit(1)),
+                 ('Trim main clip start to playhead',lambda:self.trim_main_to_head('start')),
+                 ('Trim main clip end to playhead',lambda:self.trim_main_to_head('end')),
                  ('Detach audio…',self.detach),('Reset selected clip',self.reset_clip),
                  ('Save frame…',self.snapshot)]:
             self.more.add_command(label=name,command=action)
@@ -343,7 +366,8 @@ class Studio:
         self.view_menu.add_separator()
         self.view_menu.add_checkbutton(label="Media panel",variable=self.show_library,command=self.arrange_workspace)
         self.view_menu.add_checkbutton(label="Inspector panel",variable=self.show_inspector,command=self.arrange_workspace)
-        self.view_menu.add_checkbutton(label="Taller timeline",variable=self.tall_timeline,command=self.arrange_workspace)
+        self.view_menu.add_checkbutton(label="Taller timeline",variable=self.tall_timeline,command=self.reset_timeline_resize)
+        self.view_menu.add_checkbutton(label="Frame timecode (30 fps)",variable=self.show_timecode,command=self.show_time)
         self.view_button=button(top,"View  ▾",lambda:self.view_menu.tk_popup(
             self.view_button.winfo_rootx(),self.view_button.winfo_rooty()+self.view_button.winfo_height()))
         self.view_button.pack(side='right',padx=(4,0))
@@ -405,10 +429,27 @@ class Studio:
 
     def resize_timeline(self, height):
         target=timeline_height(height,self.scale,self.tall_timeline.get())
+        custom=getattr(self,"timeline_custom",None)
+        if custom is not None:
+            target=bounded_timeline_height(height,self.scale,custom)
         if int(self.timeline_area["height"]) != target:
             self.timeline_area.configure(height=target)
 
+    def begin_timeline_resize(self,event):
+        self.timeline_drag=(event.y_root,int(self.timeline_area["height"]))
+
+    def drag_timeline_resize(self,event):
+        if self.timeline_drag is None:return
+        origin,height=self.timeline_drag
+        self.timeline_custom=height+origin-event.y_root
+        self.resize_timeline(self.root.winfo_height())
+
+    def reset_timeline_resize(self):
+        self.timeline_custom=None
+        self.arrange_workspace()
+
     def apply_workspace(self, name):
+        self.timeline_custom=None
         library, inspector, tall=WORKSPACES[name]
         self.show_library.set(library)
         self.show_inspector.set(inspector)
@@ -456,7 +497,12 @@ class Studio:
               '<Control-y>':self.redo,'<Control-Return>':lambda:self.render('export'),
               '<Control-m>':self.add_song,'<Control-comma>':self.show_settings,'<F11>':self.fullscreen,'<space>':self.play,
               '<Delete>':self.remove,'<Escape>':self.escape,
-              '<Left>':lambda:self.step_frame(-1),'<Right>':lambda:self.step_frame(1)}
+              '<Left>':lambda:self.step_frame(-1),'<Right>':lambda:self.step_frame(1),
+              '<Home>':lambda:self.seek(0),'<End>':lambda:self.seek(self.total),
+              '<Control-Shift-M>':self.add_marker,
+              '<Alt-Left>':lambda:self.jump_edit(-1),'<Alt-Right>':lambda:self.jump_edit(1),
+              '<Control-Shift-Q>':lambda:self.trim_main_to_head('start'),
+              '<Control-Shift-W>':lambda:self.trim_main_to_head('end')}
         def key(e,func):
             widget_class=e.widget.winfo_class()
             if widget_class in ('TButton','Button') and e.keysym=='space':
@@ -478,6 +524,8 @@ class Studio:
             "Ctrl+O    Add media\nCtrl+I     Insert at playhead\nCtrl+B    Split\nCtrl+D    Duplicate\n"
             "Ctrl+M    Add or trim music\nCtrl+,    Settings\nCtrl+Z    Undo\nCtrl+Y    Redo\n"
             "Space    Play or pause\nLeft/Right    Previous or next frame\nF11        Full screen\nCtrl+S    Save project\nCtrl+Enter    Export MP4\n\n"
+            "Home/End    Start or end of project\nAlt+Left/Right    Previous or next edit point\n"
+            "Ctrl+Shift+Q/W    Trim main clip to playhead\n\n"
             "Drag the ends of a clip to trim. Drag the middle of a clip to move it.",parent=self.root)
 
     def say(self,text):
@@ -543,7 +591,7 @@ class Studio:
         self.future.clear()
 
     def state(self):
-        return deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position))
+        return deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position,self.markers))
 
     def history_entry(self):
         return self.state(), self.locks.copy(), self.unmuted_volume
@@ -552,7 +600,7 @@ class Studio:
         if not src or self.busy:return
         dest.append(self.history_entry())
         snapshot,self.locks,self.unmuted_volume=src.pop()
-        self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position=snapshot
+        self.clips,self.overlays,self.music,self.layers,self.songs,self.selected,self.position,self.markers=snapshot
         self.last_snapshot=None
         self.changed()
 
@@ -604,7 +652,7 @@ class Studio:
 
     def sync(self):
         self.position=max(0.,min(self.total,self.position))
-        self.tracks.update_project(self.clips,self.overlays,self.music,self.selected,self.photos,layers=self.layers,songs=self.songs)
+        self.tracks.update_project(self.clips,self.overlays,self.music,self.selected,self.photos,layers=self.layers,songs=self.songs,markers=self.markers)
         self.library.refresh(self.items,self.photos,self.overlays)
         self.show_selection()
         self.root.title("ClipFit Free   ·   "+(self.path.stem if self.path else 'Untitled project'))
@@ -639,7 +687,79 @@ class Studio:
             self.last_snapshot=None
             self.say(k.capitalize()+' track '+('locked.' if key in self.locks else 'unlocked.'))
 
+    def layer_motion(self):
+        kind,index=self.selected
+        if kind!="layer" or not 0<=index<len(self.layers):
+            return self.say("Select a video layer to animate its position.")
+        if self.locked(kind,index):return
+        self.pause()
+        c=self.layers[index]
+        source_time=max(c["start"],min(c["end"],c["start"]+(self.position-c["offset"])*c["speed"]))
+        def apply(points):
+            if index>=len(self.layers) or self.layers[index] is not c or self.locked(kind,index):
+                return
+            if c.get("motion",[]) == points:return
+            self.record()
+            c["motion"]=points
+            self.changed()
+            self.say(f"Saved {len(points)} layer position keyframes.")
+        MotionDialog(self.root,c,source_time,apply)
+
+    def jump_edit(self,direction):
+        if not self.clips or self.busy:return
+        points=project.edit_points(self.clips,self.layers,self.overlays,self.songs,self.music,getattr(self,"markers",[]))
+        if direction<0:
+            target=next((t for t in reversed(points) if t<self.position-.001),0.)
+        else:
+            target=next((t for t in points if t>self.position+.001),self.total)
+        self.seek(target)
+
+    def add_marker(self):
+        if self.busy or not self.clips:return
+        self.pause()
+        t=round(self.position,3)
+        existing=next((row for row in self.markers if abs(row["time"]-t)<.001),None)
+        name=simpledialog.askstring("Timeline marker","Marker label (up to 48 characters):",
+                                    initialvalue=existing["label"] if existing else "Marker",parent=self.root)
+        if name is None:return
+        try:
+            points=project.normalize_markers([row for row in self.markers if row is not existing]+[dict(time=t,label=name)])
+        except ValueError as exc:return self.say(str(exc))
+        if points==self.markers:return
+        self.record()
+        self.markers=points
+        self.dirty=True
+        self.tracks.set_markers(points)
+        self.say("Marker saved at "+stamp(t))
+
+    def remove_marker(self):
+        if self.busy or not self.markers:return
+        row=min(self.markers,key=lambda item:abs(item["time"]-self.position))
+        if abs(row["time"]-self.position)>.15:
+            return self.say("Move the playhead near a marker to remove it.")
+        self.record()
+        self.markers=[item for item in self.markers if item is not row]
+        self.dirty=True
+        self.tracks.set_markers(self.markers)
+        self.say("Timeline marker removed.")
+
+    def trim_main_to_head(self,edge):
+        if not self.clips or self.busy or self.locked("video"):return
+        if edge not in ("start","end"):return
+        index,at=project.locate(self.clips,self.position)
+        c=self.clips[index]
+        if min(at-c["start"],c["end"]-at)<min(.04,c["end"]-c["start"]):
+            return self.say("Place the playhead inside a main clip to trim.")
+        self.record()
+        c[edge]=at
+        self.selected=("video",index)
+        self.position=project.duration(self.clips[:index])
+        if edge=="end":self.position+=project.length(c)
+        self.changed()
+        self.say("Trimmed main clip. Other tracks stay at their project times.")
+
     def update(self,kind,index,changes):
+        if changes.get('motion_edit') and (kind,index)==self.selected:return self.layer_motion()
         if changes.get('edit'):return self.sound()
         if self.locked(kind,index):
             self.root.after_idle(self.sync)
@@ -1114,6 +1234,23 @@ class Studio:
         self.pause()
         soundtools.VoiceDialog(self.root,self.add_song,self.temp)
 
+    def audio_mixer(self):
+        if not self.clips or self.busy:return self.say("Add a video or photo before mixing audio.")
+        self.pause()
+        available=mixer.rows(self.clips,self.layers,self.music,self.songs)
+        locked={key for key,_,_,_ in available if self.lock_key("music" if key[0]=="camera" else key[0],key[1]) in self.locks}
+        def apply(changes):
+            current=mixer.rows(self.clips,self.layers,self.music,self.songs)
+            editable=[row for row in current if self.lock_key("music" if row[0][0]=="camera" else row[0][0],row[0][1]) not in self.locks]
+            try:changes=mixer.validate(changes,editable)
+            except ValueError as exc:return self.say(str(exc))
+            if not changes:return
+            self.record()
+            mixer.apply(changes,self.clips,self.layers,self.music,self.songs)
+            self.changed()
+            self.say("Audio mix updated. Preview or export to hear the changes.")
+        mixer.MixerDialog(self.root,available,locked,apply)
+
     def mute(self):
         if self.locked('music'):return
         self.record()
@@ -1146,7 +1283,8 @@ class Studio:
 
     def show_time(self):
         self.tracks.seek(self.position)
-        self.clock.configure(text=f"{stamp(self.position)}  /  {stamp(round(self.total,1))}")
+        formatter=timecode if getattr(self,"show_timecode",None) is not None and self.show_timecode.get() else stamp
+        self.clock.configure(text=f"{formatter(self.position)}  /  {formatter(self.total)}")
         if self.clips:
             i,_=project.locate(self.clips,self.position)
             self.name.configure(text=self.clips[i]['path'].name)
@@ -1317,14 +1455,19 @@ class Studio:
         play_from=(self.revision,self.position)
         aspect,fit=self.aspect,self.fit.get()
         clips,overlays,music,layers,songs=deepcopy((self.clips,self.overlays,self.music,self.layers,self.songs))
-        quality=getattr(getattr(self,"prefs",None),"export_quality","balanced")
+        prefs=getattr(self,"prefs",None)
+        quality=getattr(prefs,"export_quality","balanced")
+        max_edge={"Auto":None,"720p":1280,"1080p":1920,"4K":3840}[getattr(prefs,"export_resolution","Auto")]
+        rate=getattr(prefs,"export_fps","Auto")
+        frame_rate=None if rate=="Auto" else int(rate)
         cache=getattr(self,"proxy_cache",None)
         preview_quality=getattr(getattr(self,"prefs",None),"preview_quality","smooth")
         proxy_edge={"fast":480,"smooth":640,"sharp":960}[preview_quality]
         def export(stop):
             return sequence.render(clips,overlays,target,cap,sample=mode=='preview',proxy=mode=='play',aspect=aspect,fit=fit,
                         overwrite=overwrite,progress=self.progress,cancel=stop,layers=layers,songs=songs,
-                         proxy_cache=cache,proxy_edge=proxy_edge,quality=quality,**music)
+                         proxy_cache=cache,proxy_edge=proxy_edge,quality=quality,
+                         max_edge=max_edge,frame_rate=frame_rate,**music)
         def done(result, stop=None):
             if mode=='export':
                 self.result=result.path
@@ -1475,7 +1618,7 @@ class Studio:
             dest=Path(result)
         try:
             self.cap()
-            project.save(dest,self.clips,self.overlays,self.music,self.layout.get(),self.fit.get(),self.limit.get(),layers=self.layers,songs=self.songs)
+            project.save(dest,self.clips,self.overlays,self.music,self.layout.get(),self.fit.get(),self.limit.get(),layers=self.layers,songs=self.songs,markers=self.markers)
         except Exception as exc:
             self.error(exc)
             return False
@@ -1504,6 +1647,7 @@ class Studio:
         self.selected=(None,0)
         self.clips,self.overlays,self.music=[],[],{}
         self.layers,self.songs=[],[]
+        self.markers=[]
         self.frames=OrderedDict()
         self.path=None
         self.position=0.
@@ -1525,11 +1669,11 @@ class Studio:
         filename=filedialog.askopenfilename(parent=self.root,title='Open project',filetypes=[('ClipFit project','*.clipfit')])
         if not filename:return
         def load(_):
-            values=project.read(Path(filename),with_tracks=True)
+            values=project.read(Path(filename),with_tracks=True,with_markers=True)
             return values,{p:thumbnail(p) for p in set(c['path'] for c in values[0]+values[6])}
         def opened(result):
             self.clear()
-            (self.clips,self.overlays,self.music,shape,fit,limit,self.layers,self.songs),pictures=result
+            (self.clips,self.overlays,self.music,shape,fit,limit,self.layers,self.songs,self.markers),pictures=result
             self.path=Path(filename)
             self.layout.set(shape)
             self.fit.set(fit)
