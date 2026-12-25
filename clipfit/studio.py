@@ -179,6 +179,7 @@ class Studio:
         self.unmuted_volume=1.
         self.display_image=self.request=self.rendered=None
         self.drawing=False
+        self.frame_worker=None
         self.last_snapshot=None
         self.timer=self.refit=None
         self.proxy=None
@@ -1329,7 +1330,8 @@ class Studio:
                 data=sequence.frame(c,visible,t,at,aspect=aspect,fit=fit,width=width,canvas=dims,layers=layers)
                 messages.put(('frame',req,data,None))
             except Exception as exc:messages.put(('frame',req,None,str(exc)))
-        threading.Thread(target=worker,daemon=True).start()
+        self.frame_worker=threading.Thread(target=worker,daemon=True)
+        self.frame_worker.start()
 
     def draw(self):
         cv=self.canvas
@@ -1699,6 +1701,9 @@ class Studio:
         self.closing=True
         self.root.after_cancel(self.poll_id)
         if self.refit:self.root.after_cancel(self.refit)
+        if self.frame_worker is not None:
+            self.frame_worker.join()
+            self.frame_worker=None
         for path in self.preview_dirs:shutil.rmtree(path,ignore_errors=True)
         self.root.destroy()
 

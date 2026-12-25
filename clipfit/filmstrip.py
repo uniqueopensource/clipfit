@@ -64,6 +64,7 @@ class Filmstrip:
         self.cache = OrderedDict()
         self.result = queue.SimpleQueue()
         self.running = None
+        self.worker = None
         self.timer = None
         self.repaint = False
         self.closed = False
@@ -102,7 +103,8 @@ class Filmstrip:
             finally:
                 result.put((key, frame))
 
-        threading.Thread(target=worker, daemon=True).start()
+        self.worker = threading.Thread(target=worker, daemon=True)
+        self.worker.start()
         self.timer = self.tracks.after(35, self._poll)
 
     def _poll(self):
@@ -144,3 +146,9 @@ class Filmstrip:
         if self.timer:
             self.tracks.after_cancel(self.timer)
             self.timer = None
+        # A decoder can still hold a source handle on Windows. The worker
+        # never calls Tk; drain it before the source or window is removed.
+        if self.worker is not None:
+            self.worker.join()
+            self.worker = None
+        self.running = None

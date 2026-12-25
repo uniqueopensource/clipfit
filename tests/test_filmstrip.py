@@ -3,11 +3,12 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from clipfit.filmstrip import decode_tile, visible_tiles
+from clipfit.filmstrip import Filmstrip, decode_tile, visible_tiles
 from clipfit.tracks import Tracks
 
 
@@ -49,6 +50,38 @@ class FilmstripTests(unittest.TestCase):
                 pixel = tile.getpixel((52, 29))
                 self.assertGreater(pixel[channel], 200)
                 self.assertTrue(all(value < 60 for i, value in enumerate(pixel) if i != channel))
+
+    def test_close_drains_active_decoder_before_source_cleanup(self):
+        tracks = SimpleNamespace(drag=None, after=Mock(return_value="timer"), after_cancel=Mock())
+        strip = Filmstrip(tracks)
+        entered, release, closed = threading.Event(), threading.Event(), threading.Event()
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.mp4"
+            source.write_bytes(b"fixture")
+            def hold_file(path, *_):
+                with path.open("rb"):
+                    entered.set()
+                    if not release.wait(3):
+                        raise RuntimeError("test decoder stalled")
+                return None
+            strip.visible[(source, 0)] = None
+            with patch("clipfit.filmstrip.decode_tile", side_effect=hold_file):
+                strip._start_latest()
+                self.assertTrue(entered.wait(2))
+                closer = threading.Thread(target=lambda: (strip.close(), closed.set()))
+                closer.start()
+                try:
+                    self.assertFalse(closed.wait(.05))
+                finally:
+                    release.set()
+                    closer.join(3)
+                self.assertTrue(closed.is_set())
+                self.assertIsNone(strip.worker)
+                self.assertIsNone(strip.running)
+                tracks.after_cancel.assert_called_once_with("timer")
+                source.unlink()
+                strip.start()
+                self.assertIsNone(strip.timer)
 
     def test_scrubbing_updates_head_but_only_decodes_latest_pointer_position(self):
         track = SimpleNamespace(

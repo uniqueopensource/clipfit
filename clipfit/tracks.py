@@ -114,6 +114,7 @@ class Tracks(tk.Frame):
         # Fetch waveforms only when their tracks are on screen. A single
         # worker and bounded cache avoid bursts of processes while scrolling.
         self._wave_running = None
+        self._wave_worker = None
         self._pending_wave_redraw = False
         self._visible_waves = {}
         self._cache = OrderedDict()
@@ -149,6 +150,10 @@ class Tracks(tk.Frame):
         if self._poll_id:
             self.after_cancel(self._poll_id)
             self._poll_id = None
+        if self._wave_worker is not None:
+            self._wave_worker.join()
+            self._wave_worker = None
+        self._wave_running = None
         super().destroy()
 
     def update_project(self, clips, overlays, music, selected, photos, layers=None, songs=None, markers=None):
@@ -223,7 +228,8 @@ class Tracks(tk.Frame):
             except (OSError, ValueError, engine.ClipFitError):
                 peaks = ()
             results.put((key, peaks))
-        threading.Thread(target=worker, daemon=True).start()
+        self._wave_worker = threading.Thread(target=worker, daemon=True)
+        self._wave_worker.start()
         self._poll_id = self.after(70, self._poll)
 
     def _poll(self):

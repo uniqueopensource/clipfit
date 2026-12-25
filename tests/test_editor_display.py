@@ -98,5 +98,17 @@ class DisplayTests(unittest.TestCase):
                     self.assertFalse(control.winfo_ismapped())
                 else:
                     self.assertTrue(control.winfo_ismapped())
-            self.assertEqual(app.more.index("end"), 11 if app.compact_tools else 7)
+            entries = [app.more.entrycget(i, "label") for i in range(app.more.index("end") + 1)
+                       if app.more.type(i) != "separator"]
+            expected = ["Snap layer and audio to edit points", "Insert videos here…",
+                        "Lock or unlock selected track", "Mute or restore sound",
+                        "Edit selected music…", "Audio mixer…", "Record voice-over…",
+                        "Layer motion keyframes…", "Add or rename timeline marker…",
+                        "Remove marker near playhead", "Previous edit point", "Next edit point",
+                        "Trim main clip start to playhead", "Trim main clip end to playhead",
+                        "Detach audio…", "Reset selected clip", "Save frame…"]
+            if app.compact_tools:
+                expected = [str(control["text"]) for control, _ in app.extra_tools] + expected
+            self.assertEqual(entries, expected)
+            self.assertEqual(app.more.index("end"), len(expected) - 1 + (2 if app.compact_tools else 1))
             self.assertFalse(root.overrideredirect())
