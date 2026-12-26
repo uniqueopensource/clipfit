@@ -69,7 +69,10 @@ export PKG_CONFIG_PATH=
     # Keep the base executable independent of optional Windows Media Foundation
     # DLLs (Windows N and older/unsupported drivers can still use the CPU path).
     make distclean
-    ./configure "${config[@]}" --enable-mediafoundation
+    # FFmpeg 8.0.1 mfenc uses D3D11 types even with software input.
+    ./configure "${config[@]}" --enable-d3d11va --enable-mediafoundation
+    grep -qx "#define CONFIG_D3D11VA 1" config.h
+    grep -qx "#define CONFIG_H264_MF_ENCODER 1" config_components.h
     make -j"$(nproc)" ffmpeg.exe
     cp ffmpeg.exe "$output/bin/ffmpeg-hw.exe"
 )
