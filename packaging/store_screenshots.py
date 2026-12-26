@@ -80,7 +80,7 @@ def main():
                 app.add_media((str(a),str(b),str(music)))
                 ready()
                 assert len(app.clips)==2 and app.music.get("music") and app.display_image
-                app.seek(2.25); ready(); app.split(); ready()
+                app.select("video",0); app.seek(2.25); ready(); app.split(); ready()
                 assert len(app.clips)==3
                 with patch.object(simpledialog,"askstring",return_value="First cut"):
                     app.add_marker()
