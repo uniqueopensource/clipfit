@@ -90,3 +90,9 @@ There is no preset track count. Preview and export times depend on the computer,
 Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. The media tests generate local footage and examine the result. Some checks require a graphical desktop or Windows speech components. To exercise the packaged app's export check from source, run `py -3 launcher.py --self-test input.mp4 fresh-output.mp4 1000000`.
 
 [Support](store/support.md) · [Privacy](store/privacy.md) · [Release checks](store/release.md)
+
+### Experimental playback and compression upgrade
+
+- For supported long timelines (24 seconds or longer, static effects, no speed/transition/fade timing dependencies), ClipFit renders an eight-second playback section near the playhead and prepares the next section in the background. Seeking/editing cancels old work. Time-dependent edits retain the full exact proxy path; section handoffs may still have a short delay.
+- Settings → Format → Preserve resolution retains the source/canvas dimensions up to the selected ceiling (Auto up to 4K, even dimensions). Smaller size limits can lower image quality. The existing exact-cap adaptive resolution mode is still the default.
+- Settings → Format → Hardware export (experimental) attempts Windows Media Foundation H.264 hardware encoding with a separate optional executable. ClipFit verifies the size, audio, duration and decodes the output; unsupported, failed or oversized hardware results fall back to the two-pass CPU encoder. It does not yet accelerate timeline compositing or guarantee GPU quality/performance. The base encoder does not depend on Media Foundation.

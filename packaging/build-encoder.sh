@@ -57,14 +57,22 @@ export PKG_CONFIG_PATH=
 )
 (
     cd FFmpeg
-    ./configure --target-os=mingw32 --arch=x86_64 --enable-cross-compile \
+    config=(--target-os=mingw32 --arch=x86_64 --enable-cross-compile \
         --cross-prefix="$cross-" --pkg-config=pkg-config --pkg-config-flags=--static \
         --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib -static" \
         --disable-autodetect --disable-network --disable-devices --enable-indev=lavfi --disable-doc --disable-debug \
         --disable-ffplay --disable-shared --enable-static --enable-gpl --enable-libx264 --enable-zlib \
-        --enable-libdav1d
+        --enable-libdav1d)
+    ./configure "${config[@]}"
     make -j"$(nproc)" ffmpeg.exe ffprobe.exe
     cp ffmpeg.exe ffprobe.exe "$output/bin/"
+    # Keep the base executable independent of optional Windows Media Foundation
+    # DLLs (Windows N and older/unsupported drivers can still use the CPU path).
+    make distclean
+    ./configure "${config[@]}" --enable-mediafoundation
+    make -j"$(nproc)" ffmpeg.exe
+    cp ffmpeg.exe "$output/bin/ffmpeg-hw.exe"
 )
 "$cross-objdump" -p "$output/bin/ffmpeg.exe" | awk '/DLL Name/{print $3}' > "$output/licenses/ffmpeg-imports.txt"
+"$cross-objdump" -p "$output/bin/ffmpeg-hw.exe" | awk '/DLL Name/{print $3}' > "$output/licenses/ffmpeg-hw-imports.txt"
 (cd "$output" && sha256sum bin/*.exe sources/*.tar.gz > SHA256SUMS)

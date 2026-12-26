@@ -26,8 +26,12 @@ class Preferences:
     preview_quality: str = "smooth"
     export_resolution: str = "Auto"
     export_fps: str = "Auto"
+    preserve_resolution: bool = False
+    hardware_encoding: bool = False
 
     def __post_init__(self):
+        if type(self.preserve_resolution) is not bool or type(self.hardware_encoding) is not bool:
+            raise ValueError("Choose On or Off for export options.")
         if self.export_resolution not in ("Auto","720p","1080p","4K"):
             raise ValueError("Choose Auto, 720p, 1080p or 4K.")
         if self.export_fps not in ("Auto","24","30","60"):
@@ -146,6 +150,8 @@ class SettingsDialog(tk.Toplevel):
         self.preview_quality = tk.StringVar(self, prefs.preview_quality)
         self.export_resolution = tk.StringVar(self,prefs.export_resolution)
         self.export_fps = tk.StringVar(self,prefs.export_fps)
+        self.preserve_resolution = tk.BooleanVar(self,prefs.preserve_resolution)
+        self.hardware_encoding = tk.BooleanVar(self,prefs.hardware_encoding)
 
         nav = tk.Frame(self, bg=p.PAPER)
         nav.pack(fill="x", padx=self.px(16), pady=self.px(12))
@@ -283,6 +289,11 @@ class SettingsDialog(tk.Toplevel):
         row = self._row(page,"Output frame rate","Auto keeps a single unedited source rate; edited timelines default to 30 fps.")
         ttk.Combobox(row,textvariable=self.export_fps,values=("Auto","24","30","60"),width=12,state="readonly").pack()
 
+        row = self._row(page,"Preserve resolution","Keep the canvas detail (up to the ceiling); a tight size target may lower quality.")
+        self.resolution_buttons=self._choices(row,self.preserve_resolution,[(True,"On"),(False,"Off")])
+        row = self._row(page,"Hardware export (experimental)","Try a compatible Windows GPU encoder. Fall back to CPU if unsupported or too large.")
+        self.hardware_buttons=self._choices(row,self.hardware_encoding,[(True,"On"),(False,"Off")])
+
     def reset(self):
         defaults = Preferences()
         self.theme.set("System")
@@ -295,7 +306,8 @@ class SettingsDialog(tk.Toplevel):
             prefs = Preferences(show_thumbnails=self.show_thumbnails.get(), layout=self.layout.get(),
                                 fit=self.fit.get(), limit_mb=self.limit_mb.get().strip(),
                                 photo_seconds=int(self.photo_seconds.get()), export_quality=self.export_quality.get(), preview_quality=self.preview_quality.get(),
-                                export_resolution=self.export_resolution.get(),export_fps=self.export_fps.get())
+                                export_resolution=self.export_resolution.get(),export_fps=self.export_fps.get(),
+                                preserve_resolution=self.preserve_resolution.get(),hardware_encoding=self.hardware_encoding.get())
         except ValueError as exc:
             self.select_page("Export")
             self.size_box.focus_set()

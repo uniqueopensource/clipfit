@@ -39,6 +39,20 @@ $ffmpeg = "$app/bin/ffmpeg.exe"
 $ffprobe = "$app/bin/ffprobe.exe"
 & $ffmpeg -version
 & $ffprobe -version
+$hardwareTool = "$app/bin/ffmpeg-hw.exe"
+if (!(Test-Path $hardwareTool)) { throw 'Optional Media Foundation encoder was not bundled.' }
+# A GPU is not guaranteed on hosted Windows runners. Validate the executable's
+# encoder listing where Media Foundation is installed, and document fallback.
+$hardwareInfo = Start-Process -FilePath $hardwareTool -ArgumentList @('-hide_banner','-encoders') -PassThru -WindowStyle Hidden -RedirectStandardOutput "$app/encoder-list.tmp" -RedirectStandardError "$app/encoder-errors.tmp"
+if (!$hardwareInfo.WaitForExit(15000)) { Stop-Process -Id $hardwareInfo.Id -Force; throw 'Optional encoder listing timed out.' }
+if ($hardwareInfo.ExitCode -eq 0) {
+    if (!(Select-String -Path "$app/encoder-list.tmp" -Pattern '\bh264_mf\b' -Quiet)) { throw 'Media Foundation H.264 encoder was not compiled.' }
+    Write-Host 'Optional Media Foundation H.264 encoder listed; physical GPU qualification is separate.'
+} else {
+    Write-Warning 'Media Foundation encoder cannot start on this runner. CPU fallback remains available.'
+}
+$hardwareInfo.Dispose()
+Remove-Item -LiteralPath "$app/encoder-list.tmp","$app/encoder-errors.tmp" -Force
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
 New-Item -Type Directory -Path $testRoot | Out-Null
 try {

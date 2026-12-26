@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from uuid import uuid4
 
 from PIL import Image, ImageOps, ImageTk
-from . import captions, engine, media_import, preferences, project, sequence, soundtools, stock, mixer
+from . import captions, engine, media_import, preferences, project, sequence, soundtools, stock, mixer, windowed
 from .icons import icon
 from .inspector import Inspector
 from .library_panel import LibraryPanel
@@ -183,6 +183,10 @@ class Studio:
         self.last_snapshot=None
         self.timer=self.refit=None
         self.proxy=None
+        self.proxy_span=None
+        self.next_preview=None
+        self.next_ready=None
+        self.waiting_next=False
         self.preview_job=None
         self.revision=0
         self.player=Player(root,self.play_frame,self.ended,self.error)
@@ -272,6 +276,7 @@ class Studio:
                 try:self.proxy.unlink(missing_ok=True)
                 except OSError:pass
                 self.proxy=None
+                self.proxy_span=None
             self.request_frame()
         self.tracks.set_thumbnails_visible(prefs.show_thumbnails)
         if theme != self.appearance.mode and not self.appearance.set(theme):
@@ -622,6 +627,7 @@ class Studio:
             try:self.proxy.unlink(missing_ok=True)
             except OSError:pass
             self.proxy=None
+            self.proxy_span=None
         self.result=None
         self.open_result.pack_forget()
         self.sync()
@@ -1385,13 +1391,15 @@ class Studio:
         if pending is not None:
             pending[0].set()
         if keep_ready:self.player.pause()
-        else:self.player.stop()
+        else:
+            self.player.stop()
+            self.cancel_next_preview()
         self.playbtn.configure(text='Play')
 
     def play(self):
         if not self.clips or self.busy:return
         pending=getattr(self,"preview_job",None)
-        if pending is not None:
+        if pending is not None or getattr(self,"waiting_next",False):
             self.pause()
             self.say("Stopping preview preparation…")
             return
@@ -1405,20 +1413,27 @@ class Studio:
         plain=(len(self.clips)==1 and all(c[k]==v for k,v in project.DEFAULT.items()) and
                not self.layers and not self.songs and not self.overlays and self.aspect=='original' and not self.music.get('music') and self.music.get('original_volume',1)==1)
         if plain:return self.play_path(c['path'],c['start'])
-        if self.proxy and self.proxy.exists():return self.play_path(self.proxy)
+        if self.proxy and self.proxy.exists():
+            span=getattr(self,"proxy_span",None)
+            if span is None:return self.play_path(self.proxy)
+            if span[0]<=self.position<span[1]:
+                self.play_path(self.proxy,-span[0],span[1])
+                return self.prefetch_next()
+            self.discard_proxy()
         self.render('play')
 
-    def play_path(self,path,offset=0.):
+    def play_path(self,path,offset=0.,end=None):
         self.play_offset=offset
+        end=self.total if end is None else end
         self.playbtn.configure(text='Pause')
         width,height=self.canvas.winfo_width(),self.canvas.winfo_height()
         prefs=getattr(self,"prefs",None)
         if prefs is None:
-            self.player.play(path,self.position+offset,self.total+offset,width,height)
+            self.player.play(path,self.position+offset,end+offset,width,height)
         else:
             limit,fps={"fast":(640,20),"smooth":(960,30),"sharp":(1920,24)}[prefs.preview_quality]
             ratio=min(1.,limit/max(width,height,1))
-            self.player.play(path,self.position+offset,self.total+offset,
+            self.player.play(path,self.position+offset,end+offset,
                              max(2,round(width*ratio)),max(2,round(height*ratio)),fps=fps)
 
     def play_frame(self,image,t):
@@ -1429,7 +1444,92 @@ class Studio:
         self.draw()
         self.show_time()
 
+    def discard_proxy(self):
+        path,self.proxy=self.proxy,None
+        self.proxy_span=None
+        if path:
+            try:path.unlink(missing_ok=True)
+            except OSError:pass
+
+    def cancel_next_preview(self):
+        self.waiting_next=False
+        pending=getattr(self,"next_preview",None)
+        if pending is not None:pending[0].set()
+        ready=getattr(self,"next_ready",None)
+        self.next_ready=None
+        if ready:
+            try:ready[0].unlink(missing_ok=True)
+            except OSError:pass
+
+    def prefetch_next(self):
+        span=getattr(self,"proxy_span",None)
+        if not span or span[1]>=self.total-.001 or getattr(self,"next_preview",None) or getattr(self,"next_ready",None):
+            return
+        batch=deepcopy((self.clips,self.overlays,self.layers,self.songs,self.music))
+        plan=windowed.plan(*batch,span[1])
+        if plan is None:return
+        stop=threading.Event()
+        target=self.temp/(uuid4().hex+".mp4")
+        revision=self.revision
+        self.next_preview=(stop,target,revision,(plan.start,plan.end))
+        edge={"fast":480,"smooth":640,"sharp":960}[getattr(self.prefs,"preview_quality","smooth")]
+        aspect,fit=self.aspect,self.fit.get()
+        cache=self.proxy_cache
+        messages=self.events
+        def worker():
+            error=None
+            try:sequence.render(plan.clips,plan.overlays,target,1,proxy=True,aspect=aspect,fit=fit,
+                                cancel=stop,layers=plan.layers,songs=plan.songs,proxy_cache=cache,
+                                proxy_edge=edge,proxy_canvas=plan.canvas,**plan.music)
+            except Exception as exc:error=exc
+            messages.put(("next-preview",stop,error))
+        threading.Thread(target=worker,daemon=True).start()
+
+    def finish_next_preview(self,stop,error):
+        pending=getattr(self,"next_preview",None)
+        if pending is None or pending[0] is not stop:return
+        self.next_preview=None
+        _,target,revision,span=pending
+        if error or stop.is_set() or revision!=self.revision or self.closing or self.busy:
+            try:target.unlink(missing_ok=True)
+            except OSError:pass
+            if self.waiting_next:
+                self.waiting_next=False
+                self.playbtn.configure(text="Play")
+                if error and not stop.is_set():self.error(error)
+                elif not self.closing and not self.busy:self.advance_preview()
+            # Restart only an explicitly cancelled stale prefetch; a rendering
+            # error must not spin in the background.
+            elif stop.is_set() and self.player.playing and not self.closing and not self.busy:self.prefetch_next()
+            return
+        self.next_ready=(target,span,revision)
+        if self.waiting_next:self.advance_preview()
+
+    def advance_preview(self):
+        ready=getattr(self,"next_ready",None)
+        if ready and ready[2]==self.revision and abs(ready[1][0]-self.position)<.05:
+            self.next_ready=None
+            self.waiting_next=False
+            self.discard_proxy()
+            self.proxy,self.proxy_span=ready[:2]
+            self.play_path(self.proxy,-self.proxy_span[0],self.proxy_span[1])
+            self.prefetch_next()
+        elif getattr(self,"next_preview",None):
+            self.waiting_next=True
+            self.playbtn.configure(text="Stop")
+            self.say("Preparing the next playback section…")
+        else:
+            self.waiting_next=False
+            self.discard_proxy()
+            self.render("play")
+
     def ended(self):
+        span=getattr(self,"proxy_span",None)
+        if span and span[1]<self.total-.001:
+            self.position=span[1]
+            self.show_time()
+            self.advance_preview()
+            return
         self.pause()
         self.position=self.total
         self.show_time()
@@ -1462,6 +1562,11 @@ class Studio:
         max_edge={"Auto":None,"720p":1280,"1080p":1920,"4K":3840}[getattr(prefs,"export_resolution","Auto")]
         rate=getattr(prefs,"export_fps","Auto")
         frame_rate=None if rate=="Auto" else int(rate)
+        preserve=getattr(prefs,"preserve_resolution",False)
+        hardware=getattr(prefs,"hardware_encoding",False)
+        plan=windowed.plan(clips,overlays,layers,songs,music,self.position) if mode=="play" else None
+        if plan:
+            clips,overlays,layers,songs,music=plan.clips,plan.overlays,plan.layers,plan.songs,plan.music
         cache=getattr(self,"proxy_cache",None)
         preview_quality=getattr(getattr(self,"prefs",None),"preview_quality","smooth")
         proxy_edge={"fast":480,"smooth":640,"sharp":960}[preview_quality]
@@ -1469,12 +1574,15 @@ class Studio:
             return sequence.render(clips,overlays,target,cap,sample=mode=='preview',proxy=mode=='play',aspect=aspect,fit=fit,
                         overwrite=overwrite,progress=self.progress,cancel=stop,layers=layers,songs=songs,
                          proxy_cache=cache,proxy_edge=proxy_edge,quality=quality,
-                         max_edge=max_edge,frame_rate=frame_rate,**music)
+                         max_edge=max_edge,frame_rate=frame_rate,preserve_resolution=preserve,
+                         hardware_encoding=hardware and mode!="play",proxy_canvas=plan.canvas if plan else None,**music)
         def done(result, stop=None):
             if mode=='export':
                 self.result=result.path
                 self.open_result.pack(side='right',padx=6)
-                self.say(f"Saved and checked   ·   {result.size_bytes/1e6:.2f} MB   ·   {result.path.name}")
+                encoder=getattr(result,"encoder","cpu")
+                method="GPU" if encoder=="gpu" else "Original copy" if encoder=="copy" else "CPU fallback" if hardware else "CPU"
+                self.say(f"Saved and checked   ·   {result.size_bytes/1e6:.2f} MB   ·   {method}   ·   {result.path.name}")
             elif mode=='play':
                 # A cancel or seek can arrive between finishing the render
                 # and Tk collecting its result. Never auto-play that result.
@@ -1485,7 +1593,11 @@ class Studio:
                     self.say('Playback cancelled.')
                     return
                 self.proxy=result.path
-                self.play_path(self.proxy)
+                self.proxy_span=(plan.start,plan.end) if plan else None
+                if plan:
+                    self.play_path(self.proxy,-plan.start,plan.end)
+                    self.prefetch_next()
+                else:self.play_path(self.proxy)
             else:
                 self.say('Preview ready. Check the picture and sound in your player.')
                 self.play_file(result.path)
@@ -1591,6 +1703,8 @@ class Studio:
                         self.draw()
                     else:self.say(error or 'Preview unavailable.')
                 self.launch_frame()
+            elif msg[0]=="next-preview":
+                self.finish_next_preview(*msg[1:])
             elif msg[0]=="preview-finished":
                 self.finish_preview(*msg[1:])
             elif msg[0]=='progress' and self.busy:
@@ -1694,7 +1808,7 @@ class Studio:
         if self.busy:
             self.stop.set()
             return
-        if getattr(self,"preview_job",None) is not None:
+        if getattr(self,"preview_job",None) is not None or getattr(self,"next_preview",None) is not None:
             self.say("Stopping preview preparation. Close again when ready.")
             return
         if not self.confirm():return

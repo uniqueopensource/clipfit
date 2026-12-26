@@ -41,6 +41,7 @@ class EncodeResult:
     size_bytes: int
     duration: float
     passthrough: bool = False
+    encoder: str = "cpu"
 
 
 @dataclass(frozen=True)
@@ -288,8 +289,8 @@ def _check_cancel(event: threading.Event | None) -> None:
 
 
 def _run(args: list[str], work: Path, duration: float, update: Callable[[float], None],
-         cancel: threading.Event | None) -> None:
-    command = [tool_path("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error",
+         cancel: threading.Event | None, *, executable: str | None = None) -> None:
+    command = [executable or tool_path("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error",
                "-nostats", "-progress", "pipe:1", "-y", *args]
     _check_cancel(cancel)
     with (work / "ffmpeg.log").open("wb") as log:
@@ -531,6 +532,35 @@ def _prepare_mix(video_input, inputs, audio_map, work, duration, rate, update, c
     return [*_INPUT, "-i", str(mixed)], ["-map", "1:a:0", "-c:a", "copy"]
 
 
+def _hardware_tool_path():
+    if os.name != "nt":
+        return None
+    if getattr(sys,"frozen",False):
+        for root in (Path(sys.executable).parent,Path(getattr(sys,"_MEIPASS",sys.executable)).resolve()):
+            p=root/"bin"/"ffmpeg-hw.exe"
+            if p.is_file():return str(p)
+        return None
+    return shutil.which("ffmpeg-hw.exe")
+
+
+def _mf_encoder_available():
+    """Only a successful forced-hardware probe qualifies a Windows encoder."""
+    if os.name != "nt":
+        return False
+    try:
+        executable=_hardware_tool_path()
+        if executable is None:return False
+        result=subprocess.run([executable,"-nostdin","-v","error","-f","lavfi","-i",
+                               "color=size=128x128:rate=30:duration=0.1","-c:v","h264_mf",
+                               "-hw_encoding","1","-b:v","200000","-frames:v","2",
+                               "-f","null",os.devnull],stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                              timeout=8,creationflags=_NO_WINDOW)
+        return result.returncode==0
+    except (OSError,subprocess.SubprocessError,ClipFitError):
+        return False
+
+
 def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
            start: float = 0, end: float | None = None,
            aspect: str = "original", fit: str = "fit",
@@ -540,14 +570,17 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
            progress: Callable[[float], None] | None = None,
            cancel: threading.Event | None = None, overwrite: bool = False,
            quality: str = "balanced", max_edge: int | None = None,
-           frame_rate: int | None = None) -> EncodeResult:
+           frame_rate: int | None = None, preserve_resolution: bool = False,
+           hardware_encoding: bool = False) -> EncodeResult:
     """Export an H.264 MP4 within max_bytes. progress receives values from 0 to 1."""
     _check_cancel(cancel)
     if max_edge is not None and (type(max_edge) is not int or max_edge not in (1280,1920,3840)):
         raise ClipFitError("Choose Auto, 720p, 1080p or 4K export resolution.")
     if frame_rate is not None and (type(frame_rate) is not int or frame_rate not in (24,30,60)):
         raise ClipFitError("Choose Auto, 24, 30 or 60 fps.")
-    ceiling = max_edge or 1920
+    if type(preserve_resolution) is not bool or type(hardware_encoding) is not bool:
+        raise ClipFitError("Choose valid export options.")
+    ceiling = max_edge or (3840 if preserve_resolution else 1920)
     presets = {"fast": "fast", "balanced": "medium", "detail": "slow"}
     if not isinstance(quality,str) or quality not in presets:
         raise ClipFitError("Choose Fast, Balanced, or Detail export quality.")
@@ -616,7 +649,7 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
                 _check_cancel(cancel)
                 _publish(staged, dest, overwrite)
                 report(1)
-                return EncodeResult(dest, copied, info.duration, passthrough=True)
+                return EncodeResult(dest, copied, info.duration, passthrough=True, encoder="copy")
             if video_rate < 24_000:
                 raise ClipFitError("This clip is too long for the selected limit. Trim it or use a larger size.")
             video_input = [*_INPUT, *_seek(start), "-i", str(path)]
@@ -624,10 +657,38 @@ def encode(source: str | Path, destination: str | Path, max_bytes: int, *,
             extra_inputs, audio = _prepare_mix(
                 video_input, extra_inputs, audio_map, work, duration, audio_rate,
                 lambda f: report(.08*f), cancel)
+            if hardware_encoding and _mf_encoder_available():
+                _check_cancel(cancel)
+                edge = min(ceiling,max(info.width,info.height)) if preserve_resolution else min(ceiling,max(320,int(math.sqrt(video_rate/.85))))
+                vf = _shape_filter(aspect,fit,edge,max_edge=ceiling)+",format=nv12"
+                if frame_rate is not None:
+                    vf=f"fps={frame_rate},"+vf
+                try:
+                    _run([*video_input,*extra_inputs,"-t",f"{duration:.6f}","-map",f"0:{details.video}",
+                          "-vf",vf,"-c:v","h264_mf","-hw_encoding","1","-b:v",str(video_rate),
+                          *audio,"-map_metadata","-1","-map_chapters","-1","-movflags","+faststart",str(staged)],
+                         work,duration,lambda f:report(.08+.19*f),cancel,executable=_hardware_tool_path())
+                    verified=_inspect(staged).info
+                    if (0 < verified.size_bytes <= max_bytes and verified.has_audio==bool(audio_map)
+                            and abs(verified.duration-duration)<=max(.5,duration*.01)
+                            and (aspect=="original" or verified.width*_SHAPES[aspect][1]==verified.height*_SHAPES[aspect][0])):
+                        # Read the complete output, including both streams, before replacing a user's destination.
+                        _run([*_INPUT,"-i",str(staged),"-map","0:v:0",*(["-map","0:a:0"] if verified.has_audio else []),
+                              "-xerror","-f","null",os.devnull],work,duration,lambda _:None,cancel)
+                        _check_cancel(cancel)
+                        _publish(staged,dest,overwrite)
+                        report(1)
+                        return EncodeResult(dest,verified.size_bytes,verified.duration,encoder="gpu")
+                except Cancelled:
+                    raise
+                except (ClipFitError,OSError):
+                    pass
+                # No partial or oversized GPU result can escape. Retry with the existing CPU encoder.
+                staged.unlink(missing_ok=True)
             for attempt in range(3):
                 # Reduce dimensions when there are too few bits to represent
                 # all source pixels. Preserve portrait/landscape orientation.
-                edge = min(ceiling, max(320, int(math.sqrt(video_rate / 0.85))))
+                edge = min(ceiling, max(info.width,info.height)) if preserve_resolution else min(ceiling, max(320, int(math.sqrt(video_rate / 0.85))))
                 vf = _shape_filter(aspect, fit, edge, max_edge=ceiling) + ",format=yuv420p"
                 if frame_rate is not None:
                     vf = f"fps={frame_rate}," + vf

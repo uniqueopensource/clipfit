@@ -525,7 +525,8 @@ def _join_proxy(work, first_segment, destination, length, size, report, cancel, 
 
 def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspect="original",
            fit="fit", progress=None, cancel=None, overwrite=False, layers=None, songs=None,
-           proxy_cache=None, proxy_edge=640, quality="balanced", max_edge=None, frame_rate=None, **music_settings):
+           proxy_cache=None, proxy_edge=640, quality="balanced", max_edge=None, frame_rate=None,
+           preserve_resolution=False, hardware_encoding=False, proxy_canvas=None, **music_settings):
     """Produce an export or a size-matched sample. Only internal playback ignores the byte limit."""
     engine._check_cancel(cancel)
     if not clips:
@@ -535,7 +536,9 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     if frame_rate is not None and (type(frame_rate) is not int or frame_rate not in (24,30,60)):
         raise ClipFitError("Choose Auto, 24, 30 or 60 fps.")
     fps = FPS if proxy else (frame_rate or FPS)
-    ceiling = max_edge or 1920
+    if type(preserve_resolution) is not bool or type(hardware_encoding) is not bool:
+        raise ClipFitError("Choose valid export options.")
+    ceiling = max_edge or (3840 if preserve_resolution else 1920)
     if proxy and proxy_edge not in (480,640,960):
         raise ClipFitError("Choose Fast, Smooth, or Sharp playback.")
     if proxy and sample:
@@ -576,7 +579,7 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     engine._track_paths(tracks, dest)
     if tracks:
         music_settings["songs"] = tracks
-    options = dict(aspect=aspect, fit=fit, cancel=cancel, quality=quality, max_edge=max_edge, frame_rate=frame_rate, **music_settings)
+    options = dict(aspect=aspect, fit=fit, cancel=cancel, quality=quality, max_edge=max_edge, frame_rate=frame_rate,preserve_resolution=preserve_resolution,hardware_encoding=hardware_encoding, **music_settings)
     first = edits[0]
     if not proxy and len(edits) == 1 and not overlays and not stack and _plain(first):
         if sample:
@@ -588,7 +591,10 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
     length = min(total, 5.) if sample else total
     if sample:
         cap = min(cap, max(8192, round(2048+(cap-2048)*length/total)))
-    size = _dimensions(first, sources[first["path"]].info, aspect, proxy_edge if proxy else ceiling, max_edge=1920 if proxy else ceiling)
+    source_info=sources[first["path"]].info
+    export_edge=min(ceiling,max(source_info.width,source_info.height)) if preserve_resolution else ceiling
+    size = _dimensions(first,source_info,aspect,proxy_edge if proxy else export_edge,
+                       canvas=proxy_canvas if proxy else None,max_edge=1920 if proxy else ceiling)
     if proxy and music_settings.get("original_volume", 1.) == 0:
         audio = False
     segment_share = .88 if proxy else .43
@@ -650,6 +656,9 @@ def render(clips, overlays, destination, cap, *, sample=False, proxy=False, aspe
                 raise ClipFitError("A clip could not be read completely. Check the timeline.")
             result = engine.encode(master, dest, cap, overwrite=overwrite,
                                    progress=lambda f: report(.45+.55*f), **options)
-            return engine.EncodeResult(result.path, result.size_bytes, result.duration)
+            # An edited master may be copied into the final container, but
+            # this is not an untouched original passthrough.
+            return engine.EncodeResult(result.path,result.size_bytes,result.duration,
+                                       encoder="cpu" if result.encoder=="copy" else result.encoder)
     except OSError as exc:
         raise ClipFitError("Check free space and write access for your temporary files.") from exc
