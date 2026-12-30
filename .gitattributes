@@ -1,0 +1,6 @@
+# Use the same line endings on Windows, macOS and Linux.
+* text=auto eol=lf
+
+# These launchers are stored with Windows line endings.
+*.cmd -text
+*.bat -text
