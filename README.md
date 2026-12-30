@@ -13,7 +13,7 @@ Use **Settings → System, Light or Dark** to choose your theme. System follows 
 
 [Watch the editing walkthrough](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Editing-Demo.mp4) · [Play the exported short](https://github.com/uniqueopensource/clipfit/releases/download/v1.1.1/ClipFit-Demo-Export.mp4)
 
-On the private [Releases](https://github.com/uniqueopensource/clipfit/releases) page, choose the Windows x64 portable ZIP for your version. Extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX is for Microsoft Partner Center. Microsoft Store certification has not been confirmed.
+Install ClipFit Free from the [Microsoft Store](https://apps.microsoft.com/detail/9PF359P96KNV). For a portable copy, open [Releases](https://github.com/uniqueopensource/clipfit/releases), choose the Windows x64 portable ZIP for your version, extract the whole folder and open **ClipFit.exe**. The portable build includes Python, FFmpeg and FFprobe. The MSIX file is the Microsoft Store package.
 
 1. Choose **+ Add videos** or drop videos and photos into the editor. To add a clip between two scenes, move the playhead and choose **Insert here**.
 2. Drag a clip's edges to trim it. Drag the middle to rearrange clips. Select **Split** to cut at the playhead or **Undo** to reverse your last edit.
@@ -65,3 +65,6 @@ Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. Th
 
 [Support](store/support.md) · [Privacy](store/privacy.md) · [Release checks](store/release.md)
 
+## License
+
+ClipFit Free is released under the [MIT License](LICENSE). The bundled FFmpeg and x264 builds are licensed under the GPL version 2. Their source code and license texts ship with each Windows build.
