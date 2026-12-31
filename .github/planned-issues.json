@@ -1,0 +1,1230 @@
+[
+  {
+    "title": "Open a project when a media file was moved",
+    "labels": [
+      "help wanted",
+      "bug",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "If one video was moved or renamed, opening the project stops with `Missing media file: name.mp4`. Nothing is loaded, so all cuts, titles and music positions are out of reach until the file is back in its old place.\n\n**Where to look**\n\n- `clipfit/project.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The project opens, and missing files are listed by name\n- [ ] The user can choose the new location of a file\n- [ ] Other missing files in the same folder are found from that choice\n- [ ] A replacement that is too short for the clip is refused with a clear message\n- [ ] Export is blocked while a file is missing\n- [ ] Tests cover a moved file and a file that is gone\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Highlight each word while it is spoken",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "text",
+      "animation",
+      "python",
+      "video-editor"
+    ],
+    "body": "Short videos often show captions where the current word has another color. It keeps viewers watching, and helps them follow.\n\n**Where to look**\n\n- `clipfit/captions.py`\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] The word that is spoken gets a second color\n- [ ] Times for each word are used if the caption file has them, and are estimated if not\n- [ ] It can be turned on for all captions at once\n- [ ] Tests cover both kinds of times\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Preview five seconds at the playhead",
+    "labels": [
+      "help wanted",
+      "bug",
+      "export",
+      "preview",
+      "python",
+      "video-editor"
+    ],
+    "body": "**Preview 5s** always shows the first five seconds of the project. The start is often a simple title. The scene with fast motion, where quality matters most, cannot be checked.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/sequence.py`\n\n**Done when**\n\n- [ ] The sample starts at the playhead\n- [ ] Near the end, it takes the last five seconds\n- [ ] Sound, captions and layers are correct\n- [ ] Tests cover a sample from the middle\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Remove a green background",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "effects",
+      "green-screen",
+      "python",
+      "video-editor"
+    ],
+    "body": "People record themselves in front of a green cloth to put another picture behind them. A video layer can be placed over the main video, but its background cannot be removed.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] A color can be removed from a layer, with a setting for how much\n- [ ] The color can be picked from the picture\n- [ ] Edges look clean, without a green line around hair\n- [ ] Preview and export look the same\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Import OPUS and WMA sound files",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "audio",
+      "import",
+      "python",
+      "video-editor"
+    ],
+    "body": "Voice messages from WhatsApp are `.opus` files, and many old music collections are `.wma`. The dialog shows neither of them.\n\n**Where to look**\n\n- `clipfit/engine.py`\n- `clipfit/music.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] Both can be chosen and dropped into the window\n- [ ] Preview and export work\n- [ ] The bundled FFmpeg can read them\n- [ ] A test covers one of the formats\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show which area social media apps cover",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "social-media",
+      "framing",
+      "preview",
+      "python",
+      "video-editor"
+    ],
+    "body": "In vertical videos, the app puts buttons, the name and the text over the picture. Titles at the bottom are often hidden.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/sequence.py`\n\n**Done when**\n\n- [ ] Guides can be shown in the preview for vertical shapes\n- [ ] They are never part of the export\n- [ ] Each guide has a source and a date\n- [ ] They can be turned off\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Drag titles and layers directly in the preview",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "ux",
+      "text",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "To place a layer, you move the sliders **Horizontal** and **Vertical** and look at the picture. Dragging it with the mouse is what most people try first.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] Titles, watermarks and layers can be dragged in the preview\n- [ ] A layer can be resized at its corners\n- [ ] One drag is one undo step\n- [ ] A click on an item selects it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Offer size limits by the place where you share",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "social-media",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "People do not know how many MB they are allowed to send. They know that they want to post in a chat, a forum or an email.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `README.md`\n\n**Done when**\n\n- [ ] A list offers names together with the size\n- [ ] Each limit has a source and a date in the code\n- [ ] A limit can still be typed\n- [ ] It is easy to correct a value when a service changes it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Export an animated GIF",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "gif",
+      "python",
+      "video-editor"
+    ],
+    "body": "Many forums, chat apps and README files show a GIF directly, but not a video. ClipFit can only write MP4.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] A part of the timeline can be saved as a GIF\n- [ ] Width and frame rate can be chosen, and the expected size is shown\n- [ ] The colors look good, by building a palette first\n- [ ] A test reads the size and length of the result\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Slide in from every side",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "transitions",
+      "python",
+      "video-editor"
+    ],
+    "body": "**Slide** and **Wipe** know only one direction. Other editors offer left, right, up and down.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] The direction can be chosen\n- [ ] Old projects look the same\n- [ ] Preview and export match\n- [ ] Tests check one frame for each direction\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Prepare the app for translation",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "i18n",
+      "python",
+      "video-editor",
+      "windows"
+    ],
+    "body": "All words are written in English inside the code. Nobody can add another language without changing the program.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n- `clipfit/inspector.py`\n- `clipfit/ui.py`\n\n**Done when**\n\n- [ ] The words are in one file for each language\n- [ ] The language of Windows is used, and it can be changed\n- [ ] Missing words are shown in English\n- [ ] A second language proves that it works, also with longer words\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Crop the edges of a clip freely",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "editing",
+      "framing",
+      "python",
+      "video-editor"
+    ],
+    "body": "A screen recording often shows a task bar or browser tabs that should not be in the video. Zoom removes the same amount on all sides.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Each side can be cropped by itself\n- [ ] Handles on the preview picture make it easy\n- [ ] It works for clips and layers\n- [ ] Preview and export match\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add the usual second shortcuts for redo and save as",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "shortcuts",
+      "python",
+      "video-editor"
+    ],
+    "body": "Many people press Ctrl+Shift+Z to redo and Ctrl+Shift+S for **Save project as**. Nothing happens in ClipFit.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `README.md`\n\n**Done when**\n\n- [ ] Both work, and Ctrl+Y stays\n- [ ] Ctrl+N and a key for opening a project are added too\n- [ ] They are in the shortcut window and in the README\n- [ ] A test covers one of them\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Move captions and layers when a clip is deleted",
+    "labels": [
+      "help wanted",
+      "bug",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "Inserting a clip moves the captions, music and layers that come after it. Deleting a clip does not. After removing a 5 second clip from the middle, all later captions appear 5 seconds too late.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] Captions, music and layers after the deleted clip move back by its length\n- [ ] An item that lies only inside the deleted part is removed, and one that overlaps it is shortened\n- [ ] Locked tracks do not move, as with insert\n- [ ] One undo step restores everything\n- [ ] Tests cover a clip with speed 2 and a locked track\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the language for automatic captions",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "speech-to-text",
+      "i18n",
+      "python",
+      "video-editor"
+    ],
+    "body": "ClipFit picks the speech recognizer that fits the Windows language, or simply the first one. Someone with English Windows who speaks Spanish in the video gets wrong words.\n\n**Where to look**\n\n- `clipfit/captions.py`\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] The installed languages are shown and one can be chosen\n- [ ] The last choice is remembered\n- [ ] If none is installed, the app explains how to add one\n- [ ] The choice is given to PowerShell safely\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Listen to one track alone",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "audio",
+      "timeline",
+      "python",
+      "video-editor"
+    ],
+    "body": "To find the song with a click or a wrong start, all other tracks have to be set to 0 and back again.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] Each sound track has a button to mute it and one to hear only it\n- [ ] The volumes stay as they are\n- [ ] Playback uses the new state\n- [ ] The export says clearly what is included\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Lower the music while someone speaks",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "audio",
+      "music",
+      "python",
+      "video-editor"
+    ],
+    "body": "In most videos the music is quiet under the voice and gets louder in the pauses. Today this needs many cuts in the music track.\n\n**Where to look**\n\n- `clipfit/engine.py`\n- `clipfit/music.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] A switch on a music track lowers it while there is speech\n- [ ] How much it is lowered can be set\n- [ ] It works with the original sound and with a voice-over\n- [ ] The change of volume is smooth\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Copy the look of one clip to others",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "effects",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "After finding the right brightness, contrast and effect for one clip, the same values have to be set again for the next ten clips of the same scene.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] The look of a clip can be copied and used on other clips\n- [ ] Trimming, speed and volume do not change\n- [ ] It can be used on all clips at once\n- [ ] It is one undo step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Undo a change of video shape or framing",
+    "labels": [
+      "help wanted",
+      "bug",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "Changing the shape, for example from `16:9` to `9:16`, or switching between **Fit** and **Crop to fill** is not part of the undo history. `state()` stores clips, titles, music and layers, but not `layout` and `fit`. After such a change, Ctrl+Z reverts an earlier edit instead.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] Undo and redo restore shape and framing\n- [ ] The two buttons and the shape list show the restored values\n- [ ] Opening a project does not add a step to the history\n- [ ] A test in `tests/test_studio.py` covers both settings\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Move all captions earlier or later",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "captions",
+      "python",
+      "video-editor"
+    ],
+    "body": "Subtitles from the internet are often a second too early or too late. Today each caption has to be moved by hand.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n- `clipfit/captions.py`\n\n**Done when**\n\n- [ ] All captions can be moved by a number of seconds\n- [ ] Only the captions after the playhead can be moved too\n- [ ] Captions stay inside the video\n- [ ] It is one undo step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change the playback volume without changing the video",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "playback",
+      "audio",
+      "python",
+      "video-editor"
+    ],
+    "body": "The only way to make playback quieter is to change the clip or the volume of Windows.\n\n**Where to look**\n\n- `clipfit/player.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The preview has a volume control and a mute button\n- [ ] It never changes the export\n- [ ] The value is remembered\n- [ ] It changes at once while playing\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Allow very slow and very fast clips",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "speed",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "The speed goes from 0.5 to 2. A time-lapse needs 10 times or more, and slow motion from a phone needs a quarter.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/soundtools.py`\n\n**Done when**\n\n- [ ] The speed can go from 0.1 to 20\n- [ ] Sound stays clear, or is switched off with a short note at extreme speeds\n- [ ] The number can be typed\n- [ ] Tests check the length of the result\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Continue when one of several files cannot be read",
+    "labels": [
+      "help wanted",
+      "bug",
+      "import",
+      "error-messages",
+      "python",
+      "video-editor"
+    ],
+    "body": "If you add 50 files and one is broken, the whole import stops and nothing is added. The message does not name the file.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] All good files are added\n- [ ] The files that failed are listed with the reason\n- [ ] Cancel still adds nothing\n- [ ] A test covers one broken file between two good ones\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Collect all media of a project in one folder",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "projects",
+      "export",
+      "python",
+      "video-editor"
+    ],
+    "body": "A project points to videos in many places on the disk. To move the work to another PC, each file has to be found by hand.\n\n**Where to look**\n\n- `clipfit/project.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] One command copies the project and all its media to a new folder\n- [ ] The copy opens on another PC\n- [ ] The size is shown before the copy starts, and cancel works\n- [ ] The original project does not change\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change the outline and shadow of text",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "text",
+      "python",
+      "video-editor"
+    ],
+    "body": "Titles always have a black outline whose width follows the text size. It cannot be removed or changed.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] The outline can be turned off, and its color and width can be set\n- [ ] A soft shadow can be added\n- [ ] Old projects look the same\n- [ ] Preview and export match\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Tell the user when a long export is finished",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "windows",
+      "python",
+      "video-editor"
+    ],
+    "body": "People switch to another window during a long export and forget it.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The taskbar button shows the progress on Windows\n- [ ] It blinks, or a message appears, when the export ends or fails\n- [ ] Nothing appears if the ClipFit window is active\n- [ ] Other systems work as before\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the resolution of the exported video",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "video-quality",
+      "python",
+      "video-editor"
+    ],
+    "body": "The largest side is always 1920 pixels. A 4K recording cannot be exported in 4K, and nobody can choose 720p for a slow connection.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] 720p, 1080p, 1440p and 4K can be chosen, next to an automatic choice\n- [ ] A resolution above the source is explained\n- [ ] The file size limit is still respected\n- [ ] The choice is saved with the project\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Make a photo longer than five seconds",
+    "labels": [
+      "help wanted",
+      "bug",
+      "photos",
+      "timeline",
+      "python",
+      "video-editor"
+    ],
+    "body": "A photo is turned into a video of exactly five seconds. It can be made shorter, but not longer. To show it for 20 seconds, you have to add it four times.\n\n**Where to look**\n\n- `clipfit/project.py`\n- `clipfit/studio.py`\n- `clipfit/tracks.py`\n\n**Done when**\n\n- [ ] The end of a photo can be dragged as far as needed\n- [ ] Saving and opening keep the length\n- [ ] Splitting a long photo works\n- [ ] Old projects open as before\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Explain the code to new contributors",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "documentation",
+      "onboarding",
+      "python",
+      "video-editor"
+    ],
+    "body": "There is no `CONTRIBUTING.md`. New people have to read all files to learn where the timeline, the export or the captions are.\n\n**Where to look**\n\n- `README.md`\n\n**Done when**\n\n- [ ] It has the steps to run the app and the tests from source\n- [ ] Each file in `clipfit/` has one sentence\n- [ ] It explains the way from a click to a finished MP4\n- [ ] It says how to report a bug and what to add\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the color of the bars",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "framing",
+      "python",
+      "video-editor"
+    ],
+    "body": "With **Fit**, the empty area around the video is always black. White or a brand color often suits a post better.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A color can be chosen for the project\n- [ ] Preview, saved frame and export use it\n- [ ] Black stays the default\n- [ ] A test reads a pixel at the edge\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show recent projects",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "ux",
+      "projects",
+      "python",
+      "video-editor"
+    ],
+    "body": "To continue yesterday's work, you have to open the menu, choose **Open project** and find the folder again.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/appearance.py`\n\n**Done when**\n\n- [ ] The menu lists the last projects\n- [ ] A project that no longer exists is removed or shown in gray\n- [ ] The list can be cleared\n- [ ] It is stored only on this PC\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add a crossfade between two clips",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "All transitions work on one clip that enters over black. **Fade** goes through black as well. A crossfade, where the first clip turns into the next, is one of the most used transitions, and it is not possible today.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] **Crossfade** can be chosen for a clip that follows another one\n- [ ] Picture and original sound blend for the chosen time\n- [ ] The effect on the project length is clear in the timeline\n- [ ] Clips that are too short get a shorter blend\n- [ ] Preview and export look the same\n- [ ] Older projects open without changes\n- [ ] Tests check the length and a frame in the middle of the blend\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add captions that viewers can turn off",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "export",
+      "accessibility",
+      "python",
+      "video-editor"
+    ],
+    "body": "Captions are always drawn into the picture. Viewers cannot hide them, and search engines cannot read them. MP4 files can hold captions as a separate track.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The export can write captions as a track, as part of the picture, or both\n- [ ] Titles and stickers stay in the picture\n- [ ] The file size limit is still respected\n- [ ] A test reads the track from the exported file\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Repeat a short song until the video ends",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "music",
+      "audio",
+      "python",
+      "video-editor"
+    ],
+    "body": "A loop of 20 seconds is a common background for a video of three minutes. Today it has to be duplicated nine times.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/music.py`\n- `clipfit/engine.py`\n\n**Done when**\n\n- [ ] A song can repeat to the end of the project\n- [ ] It follows when the length of the video changes\n- [ ] There is no gap between the repeats\n- [ ] Tests check the length of the sound\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose where to zoom in",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "editing",
+      "framing",
+      "python",
+      "video-editor"
+    ],
+    "body": "**Zoom** always goes to the middle of the picture. If the person stands on the left, zooming in cuts them off.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] The visible part can be moved, with sliders or by dragging the picture\n- [ ] It never shows an empty edge\n- [ ] Preview and export match\n- [ ] Tests check a corner of the picture\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change keyboard shortcuts",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "shortcuts",
+      "accessibility",
+      "python",
+      "video-editor"
+    ],
+    "body": "People who come from another editor have other keys in their fingers. The shortcuts are fixed in the code.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/appearance.py`\n\n**Done when**\n\n- [ ] Shortcuts can be changed and reset\n- [ ] A key that is already used is reported\n- [ ] The list of shortcuts shows the changed keys\n- [ ] The settings are kept after an update\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Accept several audio files and subtitles by drag and drop",
+    "labels": [
+      "help wanted",
+      "bug",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "One dropped audio file opens the music dialog. If two or more are dropped together, or audio with a video, ClipFit treats them all as video and shows an error. Dropped `.srt`, `.vtt` and `.clipfit` files are treated as video too.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] Several audio files are added as separate music tracks\n- [ ] A mix of videos and audio puts each file in the right place\n- [ ] `.srt` and `.vtt` files are imported as captions\n- [ ] A single `.clipfit` file opens the project, after the usual question about unsaved changes\n- [ ] A file type that is not supported is named in the message\n- [ ] Tests cover each case\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save captions as WebVTT",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "captions",
+      "export",
+      "python",
+      "video-editor"
+    ],
+    "body": "Videos on websites need `.vtt` files. ClipFit can import them, but it saves only SRT.\n\n**Where to look**\n\n- `clipfit/captions.py`\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] **Save subtitles** offers VTT\n- [ ] Special characters are written correctly\n- [ ] The saved file can be imported again with the same times\n- [ ] A test covers it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Give tracks a name",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "timeline",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "Tracks are called **Music 2** or **Video 3**. In a larger project nobody remembers which one is the voice-over.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A track can be renamed with a double click\n- [ ] The name is saved with the project\n- [ ] Long names are cut nicely\n- [ ] Old projects show the usual names\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Move slowly across a photo",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "photos",
+      "animation",
+      "python",
+      "video-editor"
+    ],
+    "body": "Photos stand still for their whole time. A slow zoom or move, known from documentaries, makes a slide show much nicer.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Zoom in, zoom out and moves to each side can be chosen for a photo\n- [ ] The motion is smooth, without shaking\n- [ ] Preview and export match\n- [ ] It works together with **Fit** and **Crop to fill**\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Search the media list",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "library",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "The list can be sorted and filtered, but with 100 files it still takes long to find one. The names are also cut after 14 letters.\n\n**Where to look**\n\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] Typing part of a name shows only matching files\n- [ ] The full name appears when the mouse is over a file\n- [ ] The filters still work together with the search\n- [ ] An empty result says so\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add a wide cinema shape and your own size",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "framing",
+      "export",
+      "python",
+      "video-editor"
+    ],
+    "body": "The list has six shapes for social media. A cinema look needs 21:9, and a website banner needs an exact size in pixels.\n\n**Where to look**\n\n- `clipfit/project.py`\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] 21:9 can be chosen\n- [ ] Width and height can be typed, with sensible limits\n- [ ] Preview, saved frame and export use the same size\n- [ ] Projects with the new shape are refused clearly by older versions\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Align text to the left or right",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "text",
+      "python",
+      "video-editor"
+    ],
+    "body": "Titles with several lines are always centered. Lists and names in the corner of a video usually start at the left.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Left, center and right can be chosen\n- [ ] The text keeps a small distance to the edge\n- [ ] Old projects stay centered\n- [ ] Tests cover two lines of different length\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Export only a part of the timeline",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "timeline",
+      "python",
+      "video-editor"
+    ],
+    "body": "To send one scene from a long project, everything else has to be deleted first.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/sequence.py`\n- `clipfit/tracks.py`\n\n**Done when**\n\n- [ ] A start and an end can be set on the timeline\n- [ ] The export can use only this part, with captions, layers and music in place\n- [ ] The size limit is for the part\n- [ ] The range can be removed again\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Load color looks from .cube files",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "effects",
+      "color-grading",
+      "python",
+      "video-editor"
+    ],
+    "body": "A LUT file gives a video a finished look, for example like cinema film. Thousands of them are free, and other editors can load them.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A `.cube` file can be chosen for a clip\n- [ ] The strength can be changed like for other effects\n- [ ] The file is saved with the project\n- [ ] A broken file gives a clear message\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Import animated GIF files",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "import",
+      "gif",
+      "python",
+      "video-editor"
+    ],
+    "body": "A GIF with a reaction or an animation is a common part of short videos. The list of allowed file types does not include it.\n\n**Where to look**\n\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A GIF can be added as a clip or a layer\n- [ ] Transparent parts stay transparent in a layer\n- [ ] The speed is correct\n- [ ] Tests cover a GIF with different times for each frame\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add your own pictures as stickers",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "stickers",
+      "import",
+      "python",
+      "video-editor"
+    ],
+    "body": "Stickers are 12 simple symbols in one color. A PNG picture can be used only as a watermark that stays for the whole video.\n\n**Where to look**\n\n- `clipfit/library_panel.py`\n- `clipfit/studio.py`\n- `clipfit/sequence.py`\n\n**Done when**\n\n- [ ] A PNG with transparent parts can be added as a sticker\n- [ ] Size, position and time can be changed\n- [ ] It is copied or remembered with the project like a logo\n- [ ] Color emoji can be used if Windows has them\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Place a title anywhere in the picture",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "text",
+      "python",
+      "video-editor"
+    ],
+    "body": "A title can be at the top, in the center or at the bottom. Watermarks already have sliders for the horizontal and vertical position, but titles do not.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A title can be moved freely\n- [ ] The three buttons still work as quick choices\n- [ ] Long text stays inside the picture\n- [ ] Old projects look the same\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Remember the last shape and size limit",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "ux",
+      "social-media",
+      "python",
+      "video-editor"
+    ],
+    "body": "A new project always starts with the original size and 10 MB. Someone who makes only vertical videos has to change both each time.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/appearance.py`\n\n**Done when**\n\n- [ ] New projects start with the last used values\n- [ ] Opening a project does not change what is remembered\n- [ ] It can be reset\n- [ ] A test covers it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add markers to the timeline",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "timeline",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "While listening to a song you want to mark each beat, and later cut the video there. The timeline has nothing to mark a moment with.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A key adds a marker at the playhead, also during playback\n- [ ] Markers can be named, moved and removed\n- [ ] Undo works, and markers are saved with the project\n- [ ] Old project files still open\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Use one transition for all clips",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "transitions",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "To give 30 photos the same transition, each one has to be selected first.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] One button uses the chosen transition for all clips\n- [ ] The first clip can stay as it is\n- [ ] Locked tracks do not change\n- [ ] Undo takes it back in one step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Watch the video while recording a voice-over",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "audio",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "It is hard to speak at the right moment if the video does not run.\n\n**Where to look**\n\n- `clipfit/soundtools.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The video plays without sound during the recording\n- [ ] A countdown gives time to get ready\n- [ ] The recording is placed where it was started\n- [ ] The delay of the microphone is small and is tested\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Flip a clip upside down",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "A clip can be mirrored from left to right, but not from top to bottom. A camera that hangs from the ceiling, or a drone, sometimes needs it.\n\n**Where to look**\n\n- `clipfit/inspector.py`\n- `clipfit/sequence.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] **Adjust** has a button for it\n- [ ] It can be combined with rotation and the other flip\n- [ ] **Reset adjustments** turns it off\n- [ ] A test checks the position of a colored corner\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Step exactly one frame when the timeline is active",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "bug",
+      "timeline",
+      "shortcuts",
+      "python",
+      "video-editor"
+    ],
+    "body": "The arrow keys move the playhead by one frame, but after a click on the timeline the same keys move it by 0.1 seconds, which is three frames. An exact cut is then hard to find.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The arrow keys always step one frame\n- [ ] With Shift, they jump one second in both places\n- [ ] The list of shortcuts explains it\n- [ ] Tests cover both places\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show captions in Hindi, Chinese, Arabic and other scripts",
+    "labels": [
+      "help wanted",
+      "bug",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "Titles and captions always use Segoe UI Bold or Arial Bold. These fonts have no letters for Hindi, Chinese, Japanese or Korean, so the exported video shows empty boxes. Arabic and Hindi also need letters to be joined correctly.\n\nWindows has suitable fonts, such as Nirmala UI, Microsoft YaHei, Yu Gothic and Malgun Gothic.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n\n**Done when**\n\n- [ ] A font that holds the characters is chosen for each text\n- [ ] Hindi, Chinese, Japanese and Korean text is readable in preview and export\n- [ ] Arabic reads from right to left with joined letters, or the limit is written in the README\n- [ ] Text in Latin letters looks the same as before\n- [ ] A test checks that a sample of each script does not draw the missing-letter box\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Recognize speech with Whisper on the PC",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "speech-to-text",
+      "ai",
+      "python",
+      "video-editor"
+    ],
+    "body": "**Transcribe on this PC** uses the old speech recognition of Windows. It knows few languages and makes many mistakes. Open models such as Whisper are much better and also run without the internet.\n\n**Where to look**\n\n- `clipfit/captions.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] A local model can be used, and nothing is sent away\n- [ ] The app asks before it downloads a model, and shows the size\n- [ ] Without a model, everything works as today\n- [ ] The license of each new part is checked and listed\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Hide a layer for a moment",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "timeline",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "To see what is below a layer, you have to set its opacity to 0 and remember the old value.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n- `clipfit/studio.py`\n- `clipfit/sequence.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Each layer and the text track have a switch to hide them\n- [ ] Hidden items are not in the preview\n- [ ] It is clear if they are part of the export\n- [ ] The state is saved with the project\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Make all clips equally loud",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "audio",
+      "python",
+      "video-editor",
+      "windows"
+    ],
+    "body": "Clips from different phones have very different volumes. The user has to change each one by ear.\n\n**Where to look**\n\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] One command brings the original sound of all clips to a similar loudness\n- [ ] The target fits common video platforms\n- [ ] The volumes can still be changed by hand afterwards\n- [ ] A test measures two clips with different volumes\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Copy and paste clips",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "editing",
+      "shortcuts",
+      "python",
+      "video-editor"
+    ],
+    "body": "Ctrl+C and Ctrl+V do nothing on the timeline. **Duplicate** puts the copy directly behind the original, which is often the wrong place.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The selected item can be copied, cut and pasted at the playhead\n- [ ] Text fields keep their normal copy and paste\n- [ ] Later items move, as with **Insert here**\n- [ ] The shortcuts are in the list and in the README\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save a recovery copy while editing",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "ClipFit writes the project only when the user chooses **Save**. If Windows restarts or the app closes unexpectedly, all work since the last save is lost.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A recovery copy is written a short time after a change, outside the project folder\n- [ ] It never replaces the user's own project file\n- [ ] At the next start, ClipFit offers to restore it\n- [ ] The copy is removed after a normal save or close\n- [ ] Editing does not pause while the copy is written\n- [ ] Tests cover restore and discard\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Style all captions together",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "After importing 200 captions, the size, color and position have to be changed for each one. That is not practical.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/inspector.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] One command uses the style of the selected caption for all captions\n- [ ] Titles, stickers and watermarks do not change\n- [ ] Undo takes it back in one step\n- [ ] A test covers a project with captions and titles\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Repeat a part during playback",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "playback",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "When you set the timing of a title or a beat, you want to watch the same three seconds again and again.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/player.py`\n\n**Done when**\n\n- [ ] Playback can repeat the selected item or the whole project\n- [ ] It continues without a long pause\n- [ ] The button shows if repeating is on\n- [ ] Escape or Space stops it\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Play a clip backwards",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "effects",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "A jump into water or a falling cup is fun in reverse. The speed of a clip can be changed, but not the direction.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Picture and sound of a clip can be reversed\n- [ ] A long clip does not fill the memory\n- [ ] Trimming and splitting still select the right part\n- [ ] Tests compare the first and the last frame\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add a whole folder at once",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "import",
+      "python",
+      "video-editor"
+    ],
+    "body": "Dropping a folder with holiday videos into the window ends with an error, because the folder is treated as a video.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] All videos and photos of the folder are added, sorted by name\n- [ ] Other files are skipped, and the number is shown\n- [ ] Subfolders are handled as described in the pull request\n- [ ] A test uses a folder with mixed files\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Save the current frame as JPEG or copy it",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "export",
+      "photos",
+      "python",
+      "video-editor"
+    ],
+    "body": "**Save current frame** writes only PNG, and refuses names that exist. For a thumbnail, a smaller JPEG is often needed, or the picture should go directly into a chat.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] PNG and JPEG can be chosen\n- [ ] The frame can be copied to the clipboard on Windows\n- [ ] An existing file is replaced only after a question\n- [ ] Titles and layers are included\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Put a colored box behind text",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "text",
+      "captions",
+      "python",
+      "video-editor"
+    ],
+    "body": "White text with a black outline is hard to read on a busy picture. A box behind it always works, and many people know it from social media.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A box can be turned on, with color and opacity\n- [ ] It fits the text, also with several lines\n- [ ] It can be used for all captions at once\n- [ ] A test checks the pixels around the text\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Show how long an export still takes",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "export",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "The progress bar shows how far the export is, but not whether to wait or to get a coffee.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The remaining time is shown after a few seconds\n- [ ] It does not jump up and down all the time\n- [ ] It also works for playback preparation\n- [ ] Nothing is shown while it is unknown\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Export only the sound as MP3 or M4A",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "export",
+      "audio",
+      "python",
+      "video-editor"
+    ],
+    "body": "For a podcast or a voice message, only the sound of the project is needed. **Detach audio** saves the original sound of one clip, without music or voice-over.\n\n**Where to look**\n\n- `clipfit/engine.py`\n- `clipfit/studio.py`\n- `clipfit/soundtools.py`\n\n**Done when**\n\n- [ ] The full mix can be saved as MP3 or M4A\n- [ ] Volumes, trims and fades match the video export\n- [ ] Cancel works and leaves no partial file\n- [ ] A test checks the length of the sound\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose how long photos are shown",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "photos",
+      "python",
+      "video-editor"
+    ],
+    "body": "Each imported photo becomes a clip of five seconds. For a slide show with 100 photos, all have to be trimmed one by one.\n\n**Where to look**\n\n- `clipfit/project.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The length can be set before or after the import, for all selected photos\n- [ ] The last value is remembered\n- [ ] The setting is explained near **Add videos**\n- [ ] A test covers a length of two seconds\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Start ClipFit on Linux and macOS",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "linux",
+      "macos",
+      "python",
+      "video-editor"
+    ],
+    "body": "The code is Python and Tk, so most of it can run on other systems. Sound during playback, the microphone and the theme use Windows functions.\n\n**Where to look**\n\n- `launcher.py`\n- `clipfit/appearance.py`\n- `clipfit/soundtools.py`\n- `clipfit/player.py`\n- `README.md`\n\n**Done when**\n\n- [ ] The editor starts on both systems, and exporting works\n- [ ] Functions that are missing say so instead of failing\n- [ ] The README has short steps for each system\n- [ ] The tests run on Linux in a pull request\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Fill empty edges with a blurred copy of the video",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "framing",
+      "social-media",
+      "effects",
+      "python",
+      "video-editor"
+    ],
+    "body": "A wide video in a vertical frame gets large black bars. Many apps show an enlarged and blurred copy of the same video there.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] **Fit** can use black bars or a blurred background\n- [ ] It works for photos too\n- [ ] The time to export does not grow much\n- [ ] The choice is saved with the project\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "List all keyboard shortcuts",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "documentation",
+      "shortcuts",
+      "no code",
+      "python",
+      "video-editor"
+    ],
+    "body": "Some keys are not written down anywhere: **I** and **O** trim the selected item at the playhead, **Home** and **End** jump, **+**, **−** and **0** change the zoom of the timeline, and **Delete** removes an item.\n\n**Where to look**\n\n- `README.md`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] Each key was tried in the app\n- [ ] The table in the README and the window in the app list the same keys\n- [ ] It says when a key works only after a click on the timeline\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Run the tests on pull requests",
+    "labels": [
+      "help wanted",
+      "testing",
+      "python",
+      "video-editor",
+      "windows",
+      "ffmpeg"
+    ],
+    "body": "The only workflow runs after a push to `main` or a tag. A contributor who opens a pull request sees no test result, and a mistake shows up only after the merge.\n\n**Where to look**\n\n- `.github/workflows/windows.yml`\n\n**Done when**\n\n- [ ] A workflow runs `python -m unittest discover -v -s tests` on each pull request\n- [ ] It runs on Windows with FFmpeg\n- [ ] It has read-only permissions and uses no secrets\n- [ ] The long release build does not run for pull requests\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Transcribe voice-overs and video layers",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "speech-to-text",
+      "audio",
+      "python",
+      "video-editor"
+    ],
+    "body": "Automatic captions read only the original sound of the main clips. A video with a recorded voice-over gets no captions at all.\n\n**Where to look**\n\n- `clipfit/captions.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The user can choose the main clips, the voice-over or the full mix\n- [ ] The times fit the timeline\n- [ ] Trimmed and moved tracks are handled correctly\n- [ ] Tests cover a voice-over that starts later\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Set fades for each song",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "music",
+      "audio",
+      "python",
+      "video-editor"
+    ],
+    "body": "A song that is cut in the middle starts and ends hard. The sound mixer already knows a `fade` value for each track, but the panel for songs does not offer it.\n\n**Where to look**\n\n- `clipfit/inspector.py`\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] The music panel has a slider for fading in and out\n- [ ] It works for the first song and for all others\n- [ ] It is saved with the project\n- [ ] A test checks the volume at the start of the song\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add sliders for saturation and temperature",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "effects",
+      "color-grading",
+      "python",
+      "video-editor"
+    ],
+    "body": "**Adjust** has zoom, brightness and contrast. The most common corrections after these are stronger or weaker colors, and a warmer or cooler picture.\n\n**Where to look**\n\n- `clipfit/inspector.py`\n- `clipfit/sequence.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Both sliders work for clips and layers\n- [ ] **Reset adjustments** resets them too\n- [ ] Preview, saved frame and export match\n- [ ] Old projects open and look the same\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Open a menu with a right click on the timeline",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "timeline",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "A right click does nothing. Many people look there first for split, duplicate, delete, lock and mute.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] The menu shows the commands that fit the item\n- [ ] The item under the mouse is selected first\n- [ ] The menu follows the light and dark theme\n- [ ] It also opens with the menu key on the keyboard\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Split long captions instead of refusing the file",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "bug",
+      "python",
+      "video-editor",
+      "windows"
+    ],
+    "body": "If one caption has more than 200 characters, the whole subtitle file is refused with `Shorten caption 1 to 200 characters or fewer.` Subtitles from online tools often have such lines, and the user has to edit the file by hand.\n\n`_append_phrase` already splits long text for speech recognition.\n\n**Where to look**\n\n- `clipfit/captions.py`\n\n**Done when**\n\n- [ ] A caption that is too long is split into several, and each gets a fair part of the time\n- [ ] Words stay whole where possible\n- [ ] Start and end of the original caption stay the same\n- [ ] Short captions are not changed\n- [ ] A test in `tests/test_captions.py` covers a caption with 300 characters\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Import ASS and SSA subtitles",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "captions",
+      "import",
+      "python",
+      "video-editor"
+    ],
+    "body": "Subtitles for films and series are often `.ass` files. ClipFit reads only SRT and VTT.\n\n**Where to look**\n\n- `clipfit/captions.py`\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] Text and times are read, and style codes are removed\n- [ ] Line breaks are kept\n- [ ] A broken file names the line with the problem\n- [ ] Tests cover a small file with styles\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Resize the timeline",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "timeline",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "The timeline has a fixed height of 232 pixels. With several layers and songs you have to scroll, even on a large screen.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/tracks.py`\n\n**Done when**\n\n- [ ] The line between preview and timeline can be dragged\n- [ ] The height is remembered\n- [ ] The preview keeps a useful size on small screens\n- [ ] Rows use the new space\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Freeze a frame",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "To explain something in a picture, it helps to stop the video for a few seconds while the voice goes on. Today you have to save a frame as a PNG file and insert it by hand.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] One command inserts the current frame as a still picture at the playhead\n- [ ] Its length can be changed\n- [ ] Later captions and music move, as with **Insert here**\n- [ ] Undo takes everything back in one step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Remove unused files from the media list",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "library",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "A file that was added by mistake stays in **Project media**, even after its clip is deleted. The list can only grow.\n\n**Where to look**\n\n- `clipfit/library_panel.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] A file that is not on the timeline can be removed from the list\n- [ ] One command removes all unused files\n- [ ] The original files on the disk are never deleted\n- [ ] A test covers used and unused files\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Find media again when the whole folder was moved",
+    "labels": [
+      "help wanted",
+      "bug",
+      "projects",
+      "python",
+      "video-editor",
+      "windows"
+    ],
+    "body": "A project saves the full path of each video, such as `C:\\Users\\...`. If the folder with the project and its videos is moved or renamed, nothing is found, although all files are still side by side.\n\n**Where to look**\n\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] Media near the project is also saved with a relative path\n- [ ] When the full path is missing, the relative one is tried\n- [ ] Paths cannot point to a place that was not saved by the user\n- [ ] Tests move a folder with a project\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Fade titles in and out",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "text",
+      "animation",
+      "python",
+      "video-editor"
+    ],
+    "body": "A title appears and disappears from one frame to the next. This looks hard, while clips already have fades.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] A title can fade in and out, with a length\n- [ ] It works for watermarks and stickers\n- [ ] Very short titles do not break\n- [ ] A test checks a frame in the middle of the fade\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Check the free disk space before an export",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "error-messages",
+      "python",
+      "video-editor"
+    ],
+    "body": "If the disk is full, the export fails after many minutes with a general message about free space.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/studio.py`\n- `clipfit/engine.py`\n\n**Done when**\n\n- [ ] The space that is needed is estimated before the start\n- [ ] The message says how much is needed and how much is free\n- [ ] The drive for temporary files is checked too\n- [ ] A test uses a small made-up value for free space\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Keep 60 frames per second",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "export",
+      "video-quality",
+      "python",
+      "video-editor"
+    ],
+    "body": "Every edited project is made with 30 frames per second, because `FPS = 30` is fixed in the code. Game recordings and sports videos lose their smooth motion.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n\n**Done when**\n\n- [ ] 24, 25, 30, 50 and 60 can be chosen, or the rate of the first clip is used\n- [ ] Preview, export and saved frames use the same rate\n- [ ] Sound and picture stay together\n- [ ] Tests cover a 25 and a 60 frame project\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Import HEIC photos from phones",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "photos",
+      "import",
+      "python",
+      "video-editor"
+    ],
+    "body": "iPhones save photos as `.heic`. ClipFit does not know this format, so people have to convert every photo first.\n\n**Where to look**\n\n- `clipfit/project.py`\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] HEIC and AVIF photos can be added\n- [ ] The rotation is correct\n- [ ] The license and size of a new package are checked\n- [ ] If a file cannot be read, the message says why\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Add answers to common problems",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "documentation",
+      "no code",
+      "python",
+      "video-editor"
+    ],
+    "body": "Typical questions are: why does the video look soft, why is there no automatic caption, why is a file missing when I open my project, and how do I find the reason for a failed export?\n\n**Where to look**\n\n- `README.md`\n- `store/support.md`\n\n**Done when**\n\n- [ ] At least eight questions have a short answer\n- [ ] Each answer was tried in the app\n- [ ] It says what to send with a bug report, and what not to share\n- [ ] The page is linked from the README\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the font of a title",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "text",
+      "fonts",
+      "python",
+      "video-editor"
+    ],
+    "body": "All titles use Segoe UI Bold. Channels often have their own font, and a wedding video needs another one than a game clip.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] The fonts installed on the PC can be chosen\n- [ ] Bold and italic can be set if the font has them\n- [ ] If a font is missing on another PC, a note appears and a similar one is used\n- [ ] Preview and export match\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Open a project with a double click",
+    "labels": [
+      "help wanted",
+      "bug",
+      "projects",
+      "windows",
+      "python",
+      "video-editor"
+    ],
+    "body": "If a `.clipfit` file is given to the app when it starts, it is treated as a video and an error appears. Windows also does not know that ClipFit opens these files.\n\n**Where to look**\n\n- `launcher.py`\n- `clipfit/studio.py`\n- `packaging/build-windows.ps1`\n\n**Done when**\n\n- [ ] `ClipFit.exe project.clipfit` opens the project\n- [ ] The store version registers the file type\n- [ ] Dropping a project into the window opens it as well\n- [ ] A test covers the start with a project\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Snap clips, music and captions into place",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "timeline",
+      "ux",
+      "python",
+      "video-editor"
+    ],
+    "body": "When you drag a song, a video layer or a caption, it lands wherever the mouse stops. It is hard to make it start exactly at a cut or at the playhead.\n\n**Where to look**\n\n- `clipfit/tracks.py`\n\n**Done when**\n\n- [ ] Items snap to cuts, to the playhead and to the ends of other items\n- [ ] Holding a key turns snapping off for a moment\n- [ ] A line shows what the item snapped to\n- [ ] Tests cover the snapping distance at different zoom levels\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose how long a transition takes",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "transitions",
+      "python",
+      "video-editor"
+    ],
+    "body": "Every transition takes 0.45 seconds. A calm travel video needs a slower one, and a sports video a faster one.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] The length can be set for each clip\n- [ ] It cannot be longer than the clip\n- [ ] Old projects keep 0.45 seconds\n- [ ] Tests check a frame during a long transition\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose the microphone for a voice-over",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "audio",
+      "windows",
+      "python",
+      "video-editor"
+    ],
+    "body": "Recording always uses the default microphone of Windows. People with a headset and a webcam often record with the wrong one.\n\n**Where to look**\n\n- `clipfit/soundtools.py`\n\n**Done when**\n\n- [ ] The microphones are listed and one can be chosen\n- [ ] A level shows that sound arrives\n- [ ] The choice is remembered\n- [ ] If it is not connected, the app says so\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Choose which part is kept by Crop to fill",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "framing",
+      "social-media",
+      "python",
+      "video-editor"
+    ],
+    "body": "When a wide video becomes a vertical one, **Crop to fill** keeps the middle. A speaker at the side is cut away.\n\n**Where to look**\n\n- `clipfit/sequence.py`\n- `clipfit/inspector.py`\n- `clipfit/project.py`\n\n**Done when**\n\n- [ ] The kept part can be moved for each clip\n- [ ] The setting is kept when the shape changes\n- [ ] **Reset adjustments** puts it back in the middle\n- [ ] Tests cover a wide and a tall video\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Control playback with J, K and L",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "shortcuts",
+      "playback",
+      "python",
+      "video-editor"
+    ],
+    "body": "In most editors, J plays backwards, K stops and L plays forwards, and pressing again makes it faster. This saves much time when searching for a cut.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/player.py`\n\n**Done when**\n\n- [ ] K and L work, and L can play at 2 and 4 times the speed\n- [ ] J at least steps back quickly\n- [ ] The keys do nothing while typing text\n- [ ] They are in the list of shortcuts\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Suggest the current name in Save project as",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "bug",
+      "python",
+      "video-editor",
+      "windows"
+    ],
+    "body": "**Save project as** always suggests `My video.clipfit`, even when the project is already saved under another name. It is easy to end up with a file called `My video` for every project.\n\n**Where to look**\n\n- `clipfit/studio.py`\n\n**Done when**\n\n- [ ] For a saved project, the dialog starts in its folder with its current name\n- [ ] For a new project, the name comes from the first clip\n- [ ] Nothing is replaced without the usual question\n- [ ] A test covers both cases\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Find and replace words in captions",
+    "labels": [
+      "help wanted",
+      "good first issue",
+      "enhancement",
+      "captions",
+      "text",
+      "python",
+      "video-editor"
+    ],
+    "body": "Speech recognition often writes a name wrong, every time. In a long video you have to find and fix each caption.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/library_panel.py`\n\n**Done when**\n\n- [ ] A word can be found and replaced in all captions\n- [ ] It shows how many were changed\n- [ ] Upper and lower case can be respected\n- [ ] It is one undo step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Change which video layer is on top",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "timeline",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "A layer that was added later always covers the earlier ones. The only way to change this is to delete and add them again.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/tracks.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] A layer can be moved up and down\n- [ ] Locks stay with the right layer\n- [ ] The preview changes at once\n- [ ] It works with undo\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Reduce background noise",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "audio",
+      "ffmpeg",
+      "python",
+      "video-editor"
+    ],
+    "body": "Recordings made on the street or near a fan have a constant noise. FFmpeg has filters that can lower it, and ClipFit could offer one switch.\n\n**Where to look**\n\n- `clipfit/engine.py`\n- `clipfit/inspector.py`\n\n**Done when**\n\n- [ ] Noise reduction can be turned on for a clip, with a strength\n- [ ] A short part can be heard before and after\n- [ ] Voices stay clear at the default strength\n- [ ] The filter is part of the bundled FFmpeg build\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  },
+  {
+    "title": "Select several items on the timeline",
+    "labels": [
+      "help wanted",
+      "enhancement",
+      "timeline",
+      "editing",
+      "python",
+      "video-editor"
+    ],
+    "body": "Only one item can be selected. To delete five captions or move three songs, every step has to be repeated.\n\n**Where to look**\n\n- `clipfit/studio.py`\n- `clipfit/tracks.py`\n\n**Done when**\n\n- [ ] Ctrl and a click add an item to the selection\n- [ ] Delete, move and duplicate work for all selected items\n- [ ] Locked tracks are left alone\n- [ ] Each action is one undo step\n\nWant to work on this? Comment `/take` and the bot assigns it to you."
+  }
+]
