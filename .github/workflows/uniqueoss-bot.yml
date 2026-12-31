@@ -46,6 +46,8 @@ jobs:
     permissions:
       contents: read
     uses: uniqueopensource/.github/.github/workflows/bot-plan.yml@main
+    with:
+      per-day: 5
     secrets:
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
   release-notes:
