@@ -24,7 +24,7 @@ pause
 exit /b 1
 :no_pillow
 echo Install Pillow and drag-and-drop support with the command below.
-echo py -3 -m pip install Pillow==12.2.0 tkinterdnd2==0.4.3
+echo py -3 -m pip install Pillow==13.0.0 tkinterdnd2==0.4.3
 pause
 exit /b 1
 :no_ffmpeg
