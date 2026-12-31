@@ -41,13 +41,13 @@ jobs:
     secrets:
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
   plan:
-    if: github.event_name == 'schedule' || inputs.task == 'post-plan'
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'post-plan'
     concurrency: planned-issues
     permissions:
       contents: read
     uses: uniqueopensource/.github/.github/workflows/bot-plan.yml@main
     with:
-      per-day: 20
+      per-day: 5
     secrets:
       BOT_PRIVATE_KEY: ${{ secrets.BOT_PRIVATE_KEY }}
   release-notes:
