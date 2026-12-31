@@ -59,7 +59,7 @@ There is no preset track count. Preview and export times depend on the computer,
 
 1. Install Python 3.12 with Tcl/Tk and the Windows Python launcher.
 2. Install FFmpeg with FFprobe, libx264 and AAC support. Put both tools on PATH or place their executables in a `bin` folder beside `launcher.py`.
-3. Run `py -3 -m pip install Pillow==12.2.0 tkinterdnd2==0.4.3` and launch **Start-ClipFit.cmd**.
+3. Run `py -3 -m pip install Pillow==13.0.0 tkinterdnd2==0.4.3` and launch **Start-ClipFit.cmd**.
 
 Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. The media tests generate local footage and examine the result. Some checks require a graphical desktop or Windows speech components. To exercise the packaged app's export check from source, run `py -3 launcher.py --self-test input.mp4 fresh-output.mp4 1000000`.
 

@@ -9,7 +9,7 @@
         "-m",
         "pip",
         "install",
-        "Pillow==12.2.0",
+        "Pillow==13.0.0",
         "tkinterdnd2==0.4.3"
       ],
       "options": {
