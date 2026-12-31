@@ -68,3 +68,12 @@ Run `py -3 -m unittest discover -v -s tests` with FFmpeg and FFprobe on PATH. Th
 ## License
 
 ClipFit Free is released under the [MIT License](LICENSE). The bundled FFmpeg and x264 builds are licensed under the GPL version 2. Their source code and license texts ship with each Windows build.
+
+<!-- CONTRIBUTORS:START -->
+<h2>Contributors <a href="https://github.com/uniqueopensource/clipfit/graphs/contributors"><img src="https://raw.githubusercontent.com/uniqueopensource/clipfit/main/.github/contributors/count.svg" alt="3" height="20" align="top"/></a></h2>
+<p>
+  <a href="https://github.com/claude" title="claude"><img src="https://raw.githubusercontent.com/uniqueopensource/clipfit/main/.github/contributors/claude.svg" width="40" height="40" alt="claude"/></a>
+  <a href="https://github.com/KPhanindraReddy" title="KPhanindraReddy"><img src="https://raw.githubusercontent.com/uniqueopensource/clipfit/main/.github/contributors/kphanindrareddy.svg" width="40" height="40" alt="KPhanindraReddy"/></a>
+  <a href="https://github.com/durgeshmatam" title="durgeshmatam"><img src="https://raw.githubusercontent.com/uniqueopensource/clipfit/main/.github/contributors/durgeshmatam.svg" width="40" height="40" alt="durgeshmatam"/></a>
+</p>
+<!-- CONTRIBUTORS:END -->
