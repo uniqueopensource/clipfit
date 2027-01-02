@@ -1,4 +1,25 @@
-# ClipFit Free 1.1.1                  
+<div align="center">
+
+<h1><img src="packaging/assets/Square150x150Logo.png" width="34" alt=""> ClipFit Free</h1>
+
+**Free video editor for Windows.**
+
+Trim, add captions and music, and export under a size limit, all on your PC.
+
+[Website](https://uniqueoss.com) · [Releases](https://github.com/uniqueopensource/clipfit/releases) · [Issues](https://github.com/uniqueopensource/clipfit/issues)
+
+[![Tests](https://github.com/uniqueopensource/clipfit/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/uniqueopensource/clipfit/actions/workflows/windows.yml)
+[![GitHub stars](https://img.shields.io/github/stars/uniqueopensource/clipfit?logo=github&label=stars&color=F5B301)](https://github.com/uniqueopensource/clipfit/stargazers)
+[![License](https://img.shields.io/badge/license-MIT-2EA44F)](LICENSE)
+
+</div>
+
+**Windows (PowerShell or Command Prompt)**
+
+```powershell
+winget install --id 9PF359P96KNV --source msstore
+```
+
 <a href="https://get.microsoft.com/installer/download/9pf359p96knv?referrer=appbadge" target="_self" >
 	<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200"/>
 </a>
