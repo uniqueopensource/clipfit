@@ -9,7 +9,6 @@ Trim, add captions and music, and export under a size limit, all on your PC.
 [Website](https://uniqueoss.com) · [Releases](https://github.com/uniqueopensource/clipfit/releases) · [Issues](https://github.com/uniqueopensource/clipfit/issues)
 
 [![Tests](https://github.com/uniqueopensource/clipfit/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/uniqueopensource/clipfit/actions/workflows/windows.yml)
-[![GitHub stars](https://img.shields.io/github/stars/uniqueopensource/clipfit?logo=github&label=stars&color=F5B301)](https://github.com/uniqueopensource/clipfit/stargazers)
 [![License](https://img.shields.io/badge/license-MIT-2EA44F)](LICENSE)
 
 </div>
